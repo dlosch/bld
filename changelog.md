@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-24
 
 - [BUG] `outdated`: with `CentralPackageTransitivePinningEnabled`, a `PackageVersion` without a `PackageReference` stayed where it was while the packages depending on it were updated, so restore failed with NU1109 (`OpenTelemetry.Api` pinned at 1.20.1 next to `OpenTelemetry.Extensions.Hosting` 1.22.0). Such entries are transitive pins and are checked and updated like referenced packages now, with the same caps, policies and `--package`/`--exclude` filters, so `--apply` moves them too. They are no longer reported as orphans. Without the property nothing changes.
 
