@@ -149,6 +149,31 @@ internal class OutdatedService {
         }
     }
 
+    /// <summary>
+    /// The central pins a project with CentralPackageTransitivePinningEnabled does not reference
+    /// itself. Restore enforces them on the transitive graph, so leaving one behind while the
+    /// packages that depend on it move up fails with NU1109: OpenTelemetry.Api pinned at 1.20.1 next
+    /// to OpenTelemetry.Extensions.Hosting 1.22.0. Each is returned as a usage the props file holds
+    /// the version of, so it is looked up, reported and written like a referenced package.
+    /// </summary>
+    internal static IEnumerable<PackageInfo> TransitivePins(ProjectPackageReferenceInfo refs) {
+        if (!refs.TransitivePinning || refs.PackageVersions is null) yield break;
+        foreach (var (id, entry) in refs.PackageVersions) {
+            if (refs.PackageReferences.ContainsKey(id)) continue;
+            var sourceFile = entry.SourceFile ?? refs.CpmFile;
+            if (string.IsNullOrEmpty(sourceFile) || string.IsNullOrEmpty(entry.Version)) continue;
+            yield return new PackageInfo {
+                Id = id,
+                FromProps = true,
+                TargetFramework = refs.TargetFramework,
+                TargetFrameworks = refs.TargetFrameworks,
+                ProjectPath = refs.Proj.Path,
+                PropsPath = sourceFile,
+                Item = new Pkg(id, null, CpmVersion: entry.Version)
+            };
+        }
+    }
+
     internal static bool IsSolutionFile(string path) {
         var ext = Path.GetExtension(path);
         return ext.Equals(".sln", StringComparison.OrdinalIgnoreCase)
@@ -570,6 +595,8 @@ internal class OutdatedService {
         // Package ids declared in project XML, including inside conditional ItemGroups that MSBuild
         // evaluation does not surface. Used to keep orphan detection from flagging live entries.
         var declaredPackageIds = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        // Central pins no project references, per package id; see TransitivePins.
+        var transitivePins = new ConcurrentDictionary<string, PackageInfoContainer>(StringComparer.OrdinalIgnoreCase);
         var evaluationFailures = 0;
         var metadataFailures = 0;
 
@@ -671,6 +698,9 @@ internal class OutdatedService {
                                         _console.WriteWarning($"{projCfg.Path}: {unattributed} PackageVersion entries could not be attributed to a source file and will be skipped for orphan detection.");
                                     }
                                 }
+                                foreach (var pin in TransitivePins(refs)) {
+                                    transitivePins.GetOrAdd(pin.Id, _ => new PackageInfoContainer()).Add(pin);
+                                }
                             }
 
                             if (refs?.PackageReferences is null || !refs.PackageReferences.Any()) {
@@ -725,12 +755,24 @@ internal class OutdatedService {
             _console.WriteException(ex);
         }
 
+        // Only ids no project references anywhere: a package one project references and another
+        // merely pins is already in scope, with the frameworks of the projects that use it. An id
+        // declared under a condition stays out as before - it is neither updated nor an orphan.
+        var pinCount = 0;
+        foreach (var (id, pins) in transitivePins) {
+            if (declaredPackageIds.ContainsKey(id)) continue;
+            if (allPackageReferences.TryAdd(id, pins)) pinCount++;
+        }
+
         if (allPackageReferences.Count == 0) {
             _console.WriteLine("No package references found.");
             return 0;
         }
 
         _console.WriteLine($"Found {allPackageReferences.Count} unique packages across {cache.Count} projects");
+        if (pinCount > 0) {
+            _console.WriteLine($"{pinCount} of them are transitive pins: PackageVersion entries without a PackageReference, enforced by CentralPackageTransitivePinningEnabled.");
+        }
 
         var latestPerPackage = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
         var outdatedPerPackage = new ConcurrentDictionary<string, (NuGetVersion CurrentMin, NuGetVersion Latest)>(StringComparer.OrdinalIgnoreCase);

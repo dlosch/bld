@@ -45,6 +45,8 @@ internal sealed class EvaluationCache {
             if (entry?.Files is null || entry.PackageReferences is null || entry.ProjectReferences is null || entry.TargetFrameworks is null) {
                 return Miss($"empty entry for {proj.Path}");
             }
+            // Written before the field existed: answering "no transitive pinning" from it would be a guess.
+            if (entry.TransitivePinning is not { } transitivePinning) return Miss($"entry for {proj.Path} predates transitive pinning");
 
             foreach (var file in entry.Files) {
                 if (!string.Equals(HashFile(file.Path), file.Sha256, StringComparison.Ordinal)) {
@@ -60,7 +62,7 @@ internal sealed class EvaluationCache {
                 entry.PackageReferences.ToDictionary(p => p.Id, p => new Pkg(p.Id, p.Version, p.VersionOverride, p.CpmVersion, p.Kind), StringComparer.OrdinalIgnoreCase),
                 entry.PackageVersions?.ToDictionary(v => v.Id, v => new PackageVersionEntry(v.Version, v.SourceFile), StringComparer.OrdinalIgnoreCase),
                 entry.ProjectReferences,
-                entry.Files.Select(f => f.Path).ToList());
+                entry.Files.Select(f => f.Path).ToList()) { TransitivePinning = transitivePinning };
             Interlocked.Increment(ref _hits);
             _console?.WriteDebug($"Evaluation from cache: {proj.Path} [{proj.Configuration}]");
             return info;
@@ -86,7 +88,8 @@ internal sealed class EvaluationCache {
                 info.PackageReferences.Values.Select(p => new CachedPackage(p.Id, p.Version, p.VersionOverride, p.CpmVersion, p.Kind)).ToList(),
                 info.PackageVersions?.Select(kv => new CachedPackageVersion(kv.Key, kv.Value.Version, kv.Value.SourceFile)).ToList(),
                 info.ProjectReferences.ToList(),
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                info.TransitivePinning);
 
             Directory.CreateDirectory(_directory);
             var path = EntryPath(info.Proj, globalProperties);
@@ -164,7 +167,8 @@ internal sealed record EvaluationCacheEntry(
     List<CachedPackage> PackageReferences,
     List<CachedPackageVersion>? PackageVersions,
     List<string> ProjectReferences,
-    DateTimeOffset WrittenAt);
+    DateTimeOffset WrittenAt,
+    bool? TransitivePinning = null);
 
 internal sealed record CachedFile(string Path, string Sha256);
 

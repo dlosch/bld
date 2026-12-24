@@ -30,6 +30,13 @@ internal record class ProjectPackageReferenceInfo(
     // (a .vcxproj carrying PackageReferences, say) threw here from inside Parallel.ForEachAsync, which
     // cancelled every project not yet scanned while the run carried on with the partial result.
     public string TargetFramework => TargetFrameworks.FirstOrDefault() ?? string.Empty;
+
+    /// <summary>
+    /// CentralPackageTransitivePinningEnabled: a PackageVersion then also sets the version of a
+    /// package the project only gets transitively, so an entry without a PackageReference is a pin
+    /// restore enforces (NU1109 when a dependency needs more), not a leftover.
+    /// </summary>
+    public bool TransitivePinning { get; init; }
 }
 internal record class ProjectPackage(string PackageId, string? Version);
 
@@ -227,7 +234,9 @@ internal sealed class ProjParser(IConsoleOutput Output, ErrorSink ErrorSink, Cle
                     versions,
                     ReadProjectReferences(project, projectPath),
                     ContributingFiles(project, projectPath)
-                );
+                ) {
+                    TransitivePinning = (usesCpm ?? false) && (SafeBool(project.GetPropertyValue("CentralPackageTransitivePinningEnabled")) ?? false)
+                };
             });
             Cache?.Store(info, properties);
             return info;

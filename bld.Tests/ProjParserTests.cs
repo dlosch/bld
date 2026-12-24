@@ -90,6 +90,56 @@ public class ProjParserTests(ITestOutputHelper Console) {
         }
     }
 
+    [Theory]
+    [InlineData("<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>", true)]
+    [InlineData("", false)]
+    public void GetPackageReferences_ReadsTransitivePinning(string pinningProperty, bool expected) {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"bld-cpm-pinning-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try {
+            File.WriteAllText(Path.Combine(tempDir, "Directory.Packages.props"), $"""
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                    {pinningProperty}
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="OpenTelemetry.Api" Version="1.20.1" />
+                    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            var projectPath = Path.Combine(tempDir, "Sample.csproj");
+            File.WriteAllText(projectPath, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            var console = new TestConsole(Console);
+            MSBuildService.RegisterMSBuildDefaults(console, new CleaningOptions());
+            using var parser = new ProjParser(console, new ErrorSink(console), new CleaningOptions());
+
+            var refs = parser.GetPackageReferences(new ProjCfg(new Proj(projectPath, null), "Release"));
+
+            Assert.NotNull(refs);
+            Assert.Equal(expected, refs!.TransitivePinning);
+            // The entry nothing references is a pin restore enforces only with the property set.
+            Assert.Equal(expected ? new[] { "OpenTelemetry.Api" } : Array.Empty<string>(), OutdatedService.TransitivePins(refs).Select(p => p.Id));
+        }
+        finally {
+            if (Directory.Exists(tempDir)) {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
     [Fact]
     public void GetPackageReferences_TracksSourceFilePerPackageVersion_AcrossImports() {
         // PackageVersion entries split between Directory.Packages.props and an imported props file

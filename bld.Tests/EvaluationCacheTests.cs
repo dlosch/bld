@@ -75,6 +75,46 @@ public class EvaluationCacheTests {
     }
 
     [Fact]
+    public void TransitivePinning_SurvivesTheCacheAndAnEntryWithoutItMisses() {
+        var (dir, project) = CreateProject();
+        try {
+            File.WriteAllText(Path.Combine(dir, "Directory.Packages.props"), """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="Newtonsoft.Json" Version="12.0.1" />
+                  </ItemGroup>
+                </Project>
+                """);
+            var cacheDir = Path.Combine(dir, "cache");
+            var cfg = new ProjCfg(new Proj(project, null), "Release");
+            using (var first = Parser(cacheDir)) Assert.True(first.GetPackageReferences(cfg)!.TransitivePinning);
+
+            using (var second = Parser(cacheDir)) {
+                Assert.True(second.GetPackageReferences(cfg)!.TransitivePinning);
+                Assert.Equal(1, second.Cache!.Hits);
+            }
+
+            // An entry as an older bld wrote it: no field, so "false" would be a guess.
+            var entryPath = Assert.Single(Directory.GetFiles(cacheDir, "*.json"));
+            var lines = File.ReadAllLines(entryPath).Where(l => !l.Contains("\"TransitivePinning\"")).ToList();
+            lines[^2] = lines[^2].TrimEnd(',');
+            File.WriteAllLines(entryPath, lines);
+
+            using var third = Parser(cacheDir);
+            Assert.True(third.GetPackageReferences(cfg)!.TransitivePinning);
+            Assert.Equal(0, third.Cache!.Hits);
+            Assert.Equal(1, third.Cache.Misses);
+        }
+        finally {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ChangedPackagesProps_MissesAndReEvaluates() {
         var (dir, project) = CreateProject();
         try {

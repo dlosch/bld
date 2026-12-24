@@ -357,6 +357,45 @@ public class OutdatedServiceTests {
         Assert.Contains("--interactive needs an interactive terminal", message.Message);
     }
 
+    private static ProjectPackageReferenceInfo PinningProject(bool transitivePinning) => new(
+        new ProjCfg(new Proj("/repo/App/App.csproj", null), "Release"),
+        new[] { "net10.0" },
+        UseCpm: true,
+        CpmFile: "/repo/Directory.Packages.props",
+        new Dictionary<string, Pkg>(StringComparer.OrdinalIgnoreCase) {
+            ["OpenTelemetry.Extensions.Hosting"] = new("OpenTelemetry.Extensions.Hosting", null, CpmVersion: "1.20.1")
+        },
+        new Dictionary<string, PackageVersionEntry>(StringComparer.OrdinalIgnoreCase) {
+            ["OpenTelemetry.Extensions.Hosting"] = new("1.20.1", "/repo/Directory.Packages.props"),
+            ["OpenTelemetry.Api"] = new("1.20.1", "/repo/Pins.props"),
+            ["No.Version"] = new(null, "/repo/Directory.Packages.props")
+        },
+        Array.Empty<string>(),
+        Array.Empty<string>()) { TransitivePinning = transitivePinning };
+
+    /// <summary>
+    /// Regression: OpenTelemetry.Api was pinned centrally without a PackageReference, so it stayed at
+    /// 1.20.1 while the packages depending on it went to 1.22.0, and restore failed with NU1109.
+    /// </summary>
+    [Fact]
+    public void TransitivePins_AreTheUnreferencedCentralVersionsWrittenToTheirPropsFile() {
+        var pin = Assert.Single(OutdatedService.TransitivePins(PinningProject(transitivePinning: true)));
+
+        Assert.Equal("OpenTelemetry.Api", pin.Id);
+        Assert.Equal("1.20.1", pin.Version);
+        Assert.Equal("/repo/Pins.props", pin.PropsPath);
+        Assert.Equal(new[] { "net10.0" }, pin.TargetFrameworks);
+        // What sends the update to the props file instead of a project file.
+        Assert.True(pin.FromProps);
+        Assert.False(pin.CustomVersion);
+    }
+
+    [Fact]
+    public void TransitivePins_NoneWithoutTransitivePinning() {
+        // Without the property an unreferenced PackageVersion has no effect on restore.
+        Assert.Empty(OutdatedService.TransitivePins(PinningProject(transitivePinning: false)));
+    }
+
     private static PackageVersionResult MetaWithDep(string depId, string depRange) => new() {
         PackageId = "Picker",
         TargetFrameworkVersions = new Dictionary<NuGetFramework, string>(),

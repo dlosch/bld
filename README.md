@@ -328,6 +328,8 @@ bld cpm --root MySolution.sln --apply --overwrite
 
 **Item types.** Besides `PackageReference` (inline, `VersionOverride`, or centrally managed), `outdated` checks `GlobalPackageReference` entries in `Directory.Packages.props` (updated in place there) and `PackageDownload` items (compared by their highest bracketed version, updated as `[x.y.z]`, and exempt from the TFM check because a download is never referenced). A `PackageVersion` that only a `GlobalPackageReference` uses is not an orphan.
 
+**Transitive pins.** With `CentralPackageTransitivePinningEnabled`, a `PackageVersion` without a `PackageReference` sets the version of a package the projects only get transitively, and restore fails with NU1109 when a dependency needs a newer one. Such entries are checked and updated like referenced packages (same caps, policies, `--package`/`--exclude`, and the TFM check against every project that sees the pin), so `OpenTelemetry.Api` moves together with the `OpenTelemetry.*` packages that require it. They are not orphans. Without the property an unreferenced entry has no effect on restore and stays an orphan.
+
 **Package policies.** A policy is a persistent `--max-bump-for`: a rule like "MassTransit* at most minor" that every `outdated` run applies without further options, so a package you never want lifted across a major does not have to be excluded by hand each time. Rules live in `policy.json` under `$BLD_HOME` (default: `%LOCALAPPDATA%\bld` on Windows, `~/.local/share/bld` on Linux):
 
 ```json
