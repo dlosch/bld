@@ -17,6 +17,10 @@ All notable changes to this project are documented in this file.
 - [BUG] `cpm`: the `Version` of a `<PackageReference Update="X">` was removed without being written to `Directory.Packages.props`, so it was lost. It becomes a `VersionOverride` now.
 - [BUG] `cpm`: a package referenced in two spellings (`Newtonsoft.Json`, `newtonsoft.json`) got two entries in `Directory.Packages.props`. Package ids are compared without case now.
 - `cpm`: when an existing `Directory.Packages.props` does not set `ManagePackageVersionsCentrally` to true, a warning says that the projects have no package versions unless it is enabled elsewhere.
+- [BUG] `clean --non-current`: in an `obj` directory several projects share, the current output of one project was marked as stale by another. The target frameworks of all projects using the directory count now.
+- [BUG] `clean --confirm Project`: for a directory several projects build into, only the first project was asked for. Each one is asked for now, and the directory goes only when all are confirmed.
+- [BUG] `clean`: in the picker, a run with nothing to delete (nothing marked, cancelled, nothing checked) exited 0 without the error table, also when solutions or projects could not be read. The errors are listed now and the exit code is 1.
+- [BUG] `clean`, `stats`: on Linux, two marked directories whose paths differ only in case ended the run with an error.
 
 ## [0.7.0] - 2026-12-24
 

@@ -326,6 +326,31 @@ public class CleanPickerTests {
         }
     }
 
+    /// <summary>
+    /// With nothing to pick, the run returned 0 before the errors were reported. A solution or project
+    /// that cannot be read marks nothing, so a tree that could not be looked at ended as a clean success.
+    /// </summary>
+    [Fact]
+    public async Task Run_NothingMarkedBecauseTheSolutionCouldNotBeRead_ExitsWithAnError() {
+        var root = Path.Combine(Path.GetTempPath(), "bld_cp_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try {
+            File.WriteAllText(Path.Combine(root, "Broken.slnx"), "<Solution><Project Path=\"App/App.csproj\"");
+            var console = new TestConsole();
+            var options = new CleaningOptions { Interactive = true, Delete = true };
+            var app = new CleaningApplication(console, (output, sink, o) => new MarkDeleteResultDeleteProcessor(output, sink, o));
+            await app.InitAsync(options);
+
+            var exitCode = await app.RunAsync([root], options);
+
+            Assert.Contains(console.Messages, m => m.Message.Contains("No directories marked"));
+            Assert.Equal(1, exitCode);
+        }
+        finally {
+            try { Directory.Delete(root, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
     private static Dir AppDir(string root) =>
         new(new List<(string, DirType)>(), new Dictionary<string, string?> { [Path.Combine(root, "App", "App.csproj")] = "App" }, new HashSet<string>(), new HashSet<string>(), new HashSet<string>());
 }

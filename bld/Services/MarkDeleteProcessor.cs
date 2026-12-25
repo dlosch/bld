@@ -343,9 +343,9 @@ internal sealed class MarkDeleteProcessor : IProjectProcessor {
                             // are stale. The current project's output stays, and because nothing at the
                             // obj or config root is marked the restore artifacts (project.assets.json,
                             // *.nuget.*) are kept too, so --non-current already implies --keep-assets here.
+                            var claimed = TfmsClaimedForIntermediate(absPath);
+                            claimed.UnionWith(dir.Tfms);
                             foreach (var configDir in new DirectoryInfo(absPath).EnumerateDirectories()) {
-                                var claimed = TfmsClaimedUnder(configDir);
-                                claimed.UnionWith(dir.Tfms);
                                 foreach (var tfmDir in configDir.EnumerateDirectories()) {
                                     if (NetUtil.Instance.IsTfmName(tfmDir.Name, DefaultComparison) && !claimed.Contains(tfmDir.Name)) {
                                         Mark(tfmDir.FullName, dirType, dir);
@@ -609,6 +609,17 @@ internal sealed class MarkDeleteProcessor : IProjectProcessor {
         return claimed;
     }
 
+    /// <summary>TFMs any discovered project builds into the same intermediate (obj) directory.</summary>
+    private HashSet<string> TfmsClaimedForIntermediate(string intermediateDir) {
+        var claimed = new HashSet<string>(DefaultComparer);
+        foreach (var other in _dirs.Values) {
+            if (other.AbsPath.Any(p => p.Type == DirType.BaseIntermediateOutputPath && SamePath(p.Path, intermediateDir))) {
+                claimed.UnionWith(other.Tfms);
+            }
+        }
+        return claimed;
+    }
+
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), DirExt.PathComparison);
 
@@ -675,7 +686,7 @@ internal sealed class MarkDeleteProcessor : IProjectProcessor {
     /// Get the directories marked for deletion
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<Dir>> GetMarkedDirectories() =>
-        _deleteDirs.ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<Dir>)kvp.Value.ToList(), DefaultComparer);
+        _deleteDirs.ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<Dir>)kvp.Value.ToList(), PathComparer);
 
     /// <summary>The single files marked for deletion (package output).</summary>
     public IReadOnlyList<string> GetMarkedFiles() => _deleteFiles.Keys.OrderBy(k => k, PathComparer).ToList();

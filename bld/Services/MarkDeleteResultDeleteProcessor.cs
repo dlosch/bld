@@ -25,23 +25,25 @@ internal class MarkDeleteResultDeleteProcessor : IMarkDeleteResultProcessor {
         var level = _options.ConfirmLevel ?? ConfirmLevel.Directory;
         if (level == ConfirmLevel.None) return true;
 
-        var scope = level switch {
-            ConfirmLevel.Directory => path,
-            ConfirmLevel.Project => references.SelectMany(r => r.AbsProjPath.Keys).OrderBy(p => p).FirstOrDefault() ?? path,
-            _ => "*", // Sln: once for the whole run
-        };
+        if (level == ConfirmLevel.Project) {
+            var owners = references.SelectMany(r => r.AbsProjPath.Keys).Distinct(DirExt.PathComparer).OrderBy(p => p).ToList();
+            if (owners.Count == 0) owners.Add(path);
+            foreach (var owner in owners) {
+                if (!Ask(owner, $"Delete build output for {owner}?")) return false;
+            }
+            return true;
+        }
 
-        if (answers.TryGetValue(scope, out var remembered)) return remembered;
+        return level == ConfirmLevel.Directory
+            ? Ask(path, isFile ? $"Delete file {path}?" : $"Delete directory {path} and all its contents?")
+            : Ask("*", "Delete all marked build output directories?"); // Sln: once for the whole run
 
-        var prompt = level switch {
-            ConfirmLevel.Directory => isFile ? $"Delete file {path}?" : $"Delete directory {path} and all its contents?",
-            ConfirmLevel.Project => $"Delete build output for {scope}?",
-            _ => "Delete all marked build output directories?",
-        };
-
-        var answer = _console.Confirm(prompt);
-        answers[scope] = answer;
-        return answer;
+        bool Ask(string scope, string prompt) {
+            if (answers.TryGetValue(scope, out var remembered)) return remembered;
+            var answer = _console.Confirm(prompt);
+            answers[scope] = answer;
+            return answer;
+        }
     }
 
     public Task ProcessAsync(MarkDeleteResult result, CancellationToken cancellationToken = default) {

@@ -142,6 +142,77 @@ public class MarkDeleteProcessorTests {
     }
 
     /// <summary>
+    /// Regression: with an obj directory several projects share, each project judged it by its own
+    /// frameworks only, so --non-current marked the live TFM folder of the other one.
+    /// </summary>
+    [Fact]
+    public async Task NonCurrent_SharedObj_KeepsTheTfmsOfEveryProject() {
+        var root = Path.Combine(Path.GetTempPath(), "bld_mdp_" + Guid.NewGuid().ToString("N"));
+        var objDir = Path.Combine(root, "obj");
+        var stale = Directory.CreateDirectory(Path.Combine(objDir, "Debug", "net6.0")).FullName;
+        var ofA = Directory.CreateDirectory(Path.Combine(objDir, "Debug", "net8.0")).FullName;
+        var ofB = Directory.CreateDirectory(Path.Combine(objDir, "Debug", "net10.0")).FullName;
+
+        try {
+            var console = new TestConsole();
+            var errorSink = new ErrorSink(console);
+            var options = new CleaningOptions { CleanObjDirectory = true, CleanOnlyNonCurrentTfms = true };
+            var processor = new MarkDeleteProcessor(console, new FileSystem(console, errorSink), options, errorSink);
+
+            foreach (var (name, tfm) in new[] { ("A", "net8.0"), ("B", "net10.0") }) {
+                var csproj = Path.Combine(Directory.CreateDirectory(Path.Combine(root, name)).FullName, name + ".csproj");
+                await File.WriteAllTextAsync(csproj, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+                await processor.ProcessAsync(new ProjCfg(new Proj(csproj, null), "Debug"), new ProjectInfo {
+                    ProjectPath = csproj, ProjectName = name, TargetFramework = tfm, Configuration = "Debug",
+                    IntermediateOutputPath = objDir,
+                });
+            }
+            await processor.ProcessDirs();
+
+            var marked = processor.GetMarkedDirectories().Keys.ToList();
+            Assert.Contains(marked, k => SamePath(k, stale));
+            Assert.DoesNotContain(marked, k => SamePath(k, ofA));
+            Assert.DoesNotContain(marked, k => SamePath(k, ofB));
+        }
+        finally {
+            try { Directory.Delete(root, recursive: true); } catch { /* best effort cleanup */ }
+        }
+    }
+
+    /// <summary>
+    /// Regression: --confirm Project asked only the first owner of a shared directory, so its "yes"
+    /// deleted the output of a project that was never asked, or had been answered with "no".
+    /// </summary>
+    [Fact]
+    public async Task Delete_ConfirmProject_ASharedDirectoryNeedsEveryOwnersConsent() {
+        var root = Path.Combine(Path.GetTempPath(), "bld_mdp_" + Guid.NewGuid().ToString("N"));
+        var shared = Directory.CreateDirectory(Path.Combine(root, "bin", "Debug")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(shared, "A.dll"), "x");
+
+        try {
+            var console = new TestConsole();
+            var owners = new Dictionary<string, string?> { [Path.Combine(root, "A", "A.csproj")] = "A", [Path.Combine(root, "B", "B.csproj")] = "B" };
+            var dir = new Dir(new List<(string, DirType)>(), owners, new HashSet<string>(), new HashSet<string>(), new HashSet<string>());
+            var result = new MarkDeleteResult(new List<DirResult> { new(new DirectoryInfo(shared), new[] { dir }, CleanCategory.Bin) });
+            var options = new CleaningOptions { ConfirmLevel = ConfirmLevel.Project };
+
+            console.ConfirmAnswers.Enqueue(true);
+            console.ConfirmAnswers.Enqueue(false);
+            await new MarkDeleteResultDeleteProcessor(console, new ErrorSink(console), options).ProcessAsync(result);
+            Assert.True(Directory.Exists(shared));
+            Assert.Equal(2, console.ConfirmPrompts.Count);
+
+            console.ConfirmAnswers.Enqueue(true);
+            console.ConfirmAnswers.Enqueue(true);
+            await new MarkDeleteResultDeleteProcessor(console, new ErrorSink(console), options).ProcessAsync(result);
+            Assert.False(Directory.Exists(shared));
+        }
+        finally {
+            try { Directory.Delete(root, recursive: true); } catch { /* best effort cleanup */ }
+        }
+    }
+
+    /// <summary>
     /// A1.2: publish, package and TestResults have no TFM to be stale by, so --non-current leaves them
     /// alone rather than treating the whole category as current output.
     /// </summary>

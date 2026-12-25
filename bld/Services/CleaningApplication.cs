@@ -100,7 +100,10 @@ internal class CleaningApplication(IConsoleOutput _console, Func<IConsoleOutput,
 
             if (options.Interactive) {
                 res = Pick(res, options);
-                if (res is null) return 0;
+                if (res is null) {
+                    errorSink.WriteTo();
+                    return errorSink.HasErrors ? 1 : 0;
+                }
             }
 
             // Run the processor before reporting: deletion failures are recorded in the sink and must
