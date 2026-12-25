@@ -141,7 +141,7 @@ internal sealed class TfmCommand : BaseCommand {
             }
             return exitCode;
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             Output.WriteError($"Error migrating target frameworks: {ex.FormatMessage()}");
             return 1;
         }
@@ -343,7 +343,7 @@ internal sealed class TfmCommand : BaseCommand {
             return null;
         }
 
-        var highest = versions.Max();
+        var highest = versions.Where(v => !v.IsPrerelease).DefaultIfEmpty().Max() ?? versions.Max();
         return highest != null ? $"net{highest.Major}.{highest.Minor}" : null;
     }
 
@@ -352,7 +352,7 @@ internal sealed class TfmCommand : BaseCommand {
         var versions = new List<NuGetVersion>();
         try {
             // Run 'dotnet --list-sdks' to get installed SDKs
-            var process = new System.Diagnostics.Process {
+            using var process = new System.Diagnostics.Process {
                 StartInfo = new System.Diagnostics.ProcessStartInfo {
                     FileName = "dotnet",
                     Arguments = "--list-sdks",
@@ -364,6 +364,7 @@ internal sealed class TfmCommand : BaseCommand {
             };
 
             process.Start();
+            _ = process.StandardError.ReadToEndAsync();
             var output = await process.StandardOutput.ReadToEndAsync();
             await process.WaitForExitAsync();
 
@@ -397,7 +398,7 @@ internal sealed class TfmCommand : BaseCommand {
             return false;
         }
 
-        tfm = tfm.ToLowerInvariant().Trim();
+        tfm = TfmService.SplitPlatform(tfm.ToLowerInvariant().Trim()).Base;
 
         // Must start with "net" and have more characters
         if (!tfm.StartsWith("net") || tfm.Length <= 3) {

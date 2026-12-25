@@ -10,6 +10,10 @@ All notable changes to this project are documented in this file.
 - [BUG] `outdated`: with nothing checked in the picker, the run ended with "All packages are up to date!". It says how many available updates were left as they are now.
 - [BUG] `outdated --verify-restore`: Ctrl+C left the `dotnet restore` running. It is stopped now.
 - [BUG] `outdated undo`: a run cancelled part-way kept the edits it had already taken back in the record. A `PackageVersion` with a `Condition` was reverted too when it held the version the update wrote, although `--apply` never writes one. For a `PackageDownload` changed by a newer run, the message names the run to undo first.
+- [BUG] `tfm`: a `TargetFramework` given as a property (`<TargetFramework>$(DefaultTfm)</TargetFramework>`) was overwritten with the new framework by `--apply`, while the property it names stayed at the old one. Such a project is listed under "Not migratable by bld" with the reason now, as a `TargetFrameworks` list with a property reference already was.
+- [BUG] `tfm`: without `--to`, an installed preview SDK set the target. The newest stable SDK does now; a preview counts only when nothing stable is installed.
+- [BUG] `tfm`: without `--from`, projects targeting a platform (`net8.0-windows`) were not recognized as .NET projects. A target added next to frameworks that stay keeps their platform now (`net10.0-windows` next to `net8.0-windows`, not `net10.0`).
+- [BUG] `tfm`: for a project with both `TargetFramework` and `TargetFrameworks`, the warning named the wrong one as the one being migrated. It is `TargetFrameworks`.
 
 ## [0.7.0] - 2026-12-24
 

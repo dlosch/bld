@@ -68,7 +68,8 @@ internal class TfmService {
             var cache = new ProjCfgCache(_console);
 
             var parallelOptions = new ParallelOptions {
-                MaxDegreeOfParallelism = _options.MaxDegreeOfParallelism
+                MaxDegreeOfParallelism = _options.MaxDegreeOfParallelism,
+                CancellationToken = cancellationToken
             };
 
             var allSlns = new ConcurrentBag<string>();
@@ -298,7 +299,7 @@ internal class TfmService {
 
             // Warn if both exist
             if (hasTargetFramework && hasTargetFrameworks) {
-                _console.WriteWarning($"Project {Path.GetFileName(projectPath)} has both TargetFramework and TargetFrameworks. Using TargetFramework value as source.");
+                _console.WriteWarning($"Project {Path.GetFileName(projectPath)} has both TargetFramework and TargetFrameworks. Migrating TargetFrameworks only; the build uses TargetFramework while both are set, so update that one by hand.");
             }
 
             // Case A: TargetFramework specified (single target framework) and no TargetFrameworks
@@ -474,8 +475,8 @@ internal class TfmService {
         if (element is null) {
             return $"<{localName}> is not an unconditioned property of the project file; it is set under a Condition or in an imported file such as Directory.Build.props. Edit it there.";
         }
-        if (usesTargetFrameworks && element.Value.Contains("$(")) {
-            return $"<TargetFrameworks> contains a property reference ({element.Value.Trim()}).";
+        if (element.Value.Contains("$(")) {
+            return $"<{localName}> contains a property reference ({element.Value.Trim()}).";
         }
         return null;
     }
@@ -502,12 +503,16 @@ internal class TfmService {
                     _console.WriteWarning($"No unambiguous <TargetFramework> to update in {Path.GetFileName(projectPath)}; it may be conditional or set in an imported file.");
                     return false;
                 }
+                if (targetFrameworkElement.Value.Contains("$(")) {
+                    _console.WriteWarning($"Skipping {Path.GetFileName(projectPath)}: <TargetFramework> contains a property reference ({targetFrameworkElement.Value.Trim()}).");
+                    return false;
+                }
 
                 targetFrameworkElement.Value = TargetFor(fromTfm, toTfm);
                 return true;
             }, cancellationToken);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteError($"Failed to update {projectPath}: {ex.FormatMessage()}", ex);
             return false;
         }
@@ -550,7 +555,7 @@ internal class TfmService {
             }
             return written;
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteError($"Failed to update {project.ProjectPath}: {ex.FormatMessage()}", ex);
             return false;
         }
@@ -591,7 +596,9 @@ internal class TfmService {
 
         // Auto-detect / EOL-only path: add the target when it is newer than everything kept.
         if (!seen.Contains(toTfm) && IsNewerThanAny(toTfm, result)) {
-            result.Add(toTfm);
+            var platforms = result.Where(t => SameTfmType(t, toTfm)).Select(t => SplitPlatform(t).Platform).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var target = platforms.Count == 1 && SplitPlatform(toTfm).Platform.Length == 0 ? toTfm + platforms[0] : toTfm;
+            if (seen.Add(target)) result.Add(target);
         }
 
         // Never produce an empty list: dropping every entry as end-of-life would otherwise leave the
@@ -686,7 +693,7 @@ internal class TfmService {
 
             return ParseEolTfms(index);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested) {
             _console.WriteWarning($"Failed to load .NET release metadata: {ex.FormatMessage()}");
             return EolFallback();
         }

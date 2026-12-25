@@ -121,6 +121,15 @@ public class TfmCpmApplyTests {
         Assert.DoesNotContain(refs, r => r.Attribute("Version") is { });
     }
 
+    /// <summary>Regression: a target added next to the kept frameworks lost their platform (net10.0 beside net8.0-windows).</summary>
+    [Fact]
+    public void GetUpdatedTfms_AnAddedTargetKeepsTheSharedPlatform() {
+        var service = NewTfmService();
+
+        Assert.Equal(["net8.0-windows", "net10.0-windows"], service.GetUpdatedTfms(["net8.0-windows"], ["net9.0"], "net10.0", Eol()));
+        Assert.Equal(["net8.0-windows", "net8.0-android", "net10.0"], service.GetUpdatedTfms(["net8.0-windows", "net8.0-android"], ["net9.0"], "net10.0", Eol()));
+    }
+
     [Fact]
     public void KeepsItsVersion_OnlyForConditionalOrNonLiteralVersions() {
         Assert.False(CpmService.KeepsItsVersion(false, "1.2.3"));
@@ -193,6 +202,8 @@ public class TfmCpmApplyTests {
             File.WriteAllText(conditional, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup Condition=\"'$(OS)'=='Windows_NT'\"><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>");
             var reference = Path.Combine(dir, "Reference.csproj");
             File.WriteAllText(reference, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFrameworks>$(Tfms)</TargetFrameworks></PropertyGroup></Project>");
+            var singleReference = Path.Combine(dir, "SingleReference.csproj");
+            File.WriteAllText(singleReference, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><DefaultTfm>net8.0</DefaultTfm><TargetFramework>$(DefaultTfm)</TargetFramework></PropertyGroup></Project>");
 
             var service = NewTfmService();
 
@@ -202,6 +213,7 @@ public class TfmCpmApplyTests {
             Assert.Contains("Directory.Build.props", service.NotMigratableReason(imported, usesTargetFrameworks: false, "net8.0"));
             Assert.Contains("Condition", service.NotMigratableReason(conditional, usesTargetFrameworks: false, "net8.0"));
             Assert.Contains("property reference", service.NotMigratableReason(reference, usesTargetFrameworks: true, "net8.0;net9.0"));
+            Assert.Contains("property reference", service.NotMigratableReason(singleReference, usesTargetFrameworks: false, "net8.0"));
         }
         finally {
             Directory.Delete(dir, true);
