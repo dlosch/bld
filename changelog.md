@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.7.1] - 2026-12-25
 
 - [BUG] `outdated`: a feed request that ran into the timeout ended the whole run. It is a failed lookup for that package now: the run goes on and exits 1. A source whose service index times out is skipped with a warning, like one that is unavailable.
 - [BUG] `outdated`: with several package sources, a source that failed for a package (error status, timeout) was ignored when another one answered, so an older version from that one could be proposed as the latest, with exit code 0. The lookup for that package fails now, a message names the source, and the run exits 1. A source that answers 404 does not have the package, as before.
