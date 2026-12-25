@@ -14,6 +14,9 @@ All notable changes to this project are documented in this file.
 - [BUG] `tfm`: without `--to`, an installed preview SDK set the target. The newest stable SDK does now; a preview counts only when nothing stable is installed.
 - [BUG] `tfm`: without `--from`, projects targeting a platform (`net8.0-windows`) were not recognized as .NET projects. A target added next to frameworks that stay keeps their platform now (`net10.0-windows` next to `net8.0-windows`, not `net10.0`).
 - [BUG] `tfm`: for a project with both `TargetFramework` and `TargetFrameworks`, the warning named the wrong one as the one being migrated. It is `TargetFrameworks`.
+- [BUG] `cpm`: the `Version` of a `<PackageReference Update="X">` was removed without being written to `Directory.Packages.props`, so it was lost. It becomes a `VersionOverride` now.
+- [BUG] `cpm`: a package referenced in two spellings (`Newtonsoft.Json`, `newtonsoft.json`) got two entries in `Directory.Packages.props`. Package ids are compared without case now.
+- `cpm`: when an existing `Directory.Packages.props` does not set `ManagePackageVersionsCentrally` to true, a warning says that the projects have no package versions unless it is enabled elsewhere.
 
 ## [0.7.0] - 2026-12-24
 

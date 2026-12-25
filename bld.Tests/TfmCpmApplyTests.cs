@@ -121,6 +121,19 @@ public class TfmCpmApplyTests {
         Assert.DoesNotContain(refs, r => r.Attribute("Version") is { });
     }
 
+    /// <summary>
+    /// Regression: only Include items are collected for the central file, but the Version of an Update
+    /// item was stripped as well, so that version was simply lost.
+    /// </summary>
+    [Fact]
+    public void RemoveCentralizableVersionDeclarations_KeepsTheVersionOfAnUpdateItem() {
+        var doc = XDocument.Parse("<Project><ItemGroup><PackageReference Update=\"A\" Version=\"8.0.0\" /></ItemGroup></Project>");
+
+        Assert.True(CpmService.RemoveCentralizableVersionDeclarations(doc));
+
+        Assert.Equal("<PackageReference Update=\"A\" VersionOverride=\"8.0.0\" />", doc.ElementsNamed("PackageReference").Single().ToString());
+    }
+
     /// <summary>Regression: a target added next to the kept frameworks lost their platform (net10.0 beside net8.0-windows).</summary>
     [Fact]
     public void GetUpdatedTfms_AnAddedTargetKeepsTheSharedPlatform() {
@@ -252,6 +265,29 @@ public class TfmCpmApplyTests {
         Assert.Contains("net8.0", after);
         Assert.Contains("net9.0", after);
         Assert.DoesNotContain("net10.0", after);
+    }
+
+    /// <summary>Merging into a file that does not turn central management on leaves the projects without versions.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("<PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup>", true)]
+    [InlineData("<PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>", false)]
+    public async Task CreateDirectoryPackagesProps_WarnsWhenCentralManagementIsNotTurnedOn(string propertyGroup, bool warns) {
+        var dir = Path.Combine(Path.GetTempPath(), $"bld-cpm-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var props = Path.Combine(dir, "Directory.Packages.props");
+        await File.WriteAllTextAsync(props, $"<Project>{propertyGroup}<ItemGroup /></Project>");
+        try {
+            var console = new TestConsole();
+            var method = typeof(CpmService).GetMethod("CreateDirectoryPackagesPropsAsync",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            await (Task)method.Invoke(new CpmService(console, new CleaningOptions()), [props, new Dictionary<string, string> { ["Added"] = "2.0.0" }, CancellationToken.None])!;
+
+            Assert.Equal(warns, console.Messages.Any(m => m.Level == "Warning" && m.Message.Contains("ManagePackageVersionsCentrally")));
+        }
+        finally {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]

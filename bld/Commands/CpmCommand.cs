@@ -67,7 +67,7 @@ internal sealed class CpmCommand : BaseCommand {
             Output.WriteLine("Central Package Management conversion completed successfully.");
             return 0;
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             Output.WriteError($"Error converting to Central Package Management: {ex.FormatMessage()}");
             return 1;
         }

@@ -54,7 +54,7 @@ internal class CpmService {
             // Directory.Packages.props for this solution while still stripping those projects' versions.
             var cache = new ProjCfgCache(_console);
 
-            var allPackageReferences = new ConcurrentDictionary<string, string>(); // PackageId -> Version
+            var allPackageReferences = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // PackageId -> Version
             var projectFiles = new ConcurrentBag<string>();
             var solutionProjCfgs = new List<ProjCfg>();
             var overrides = new ConcurrentBag<string>();
@@ -273,7 +273,8 @@ internal class CpmService {
 
             var versionAttr = element.Attribute("Version");
             var versionValue = versionAttr?.Value ?? element.ChildNamed("Version")?.Value;
-            if (versionValue is { } && KeepsItsVersion(element.IsConditioned(), versionValue)) {
+            var notCollected = string.IsNullOrWhiteSpace(element.Attribute("Include")?.Value);
+            if (versionValue is { } && (notCollected || KeepsItsVersion(element.IsConditioned(), versionValue))) {
                 if (versionAttr is { }) {
                     // Rebuilt in place so the attribute keeps its position.
                     element.ReplaceAttributes(element.Attributes().Select(a => a == versionAttr ? new XAttribute("VersionOverride", a.Value) : new XAttribute(a)).ToList());
@@ -356,7 +357,7 @@ internal class CpmService {
             var doc = await XDocument.LoadAsync(stream, LoadOptions.None, cancellationToken);
             packageReferences.AddRange(ReadPackageReferences(doc));
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteWarning($"Failed to parse project file {projectPath}: {ex.FormatMessage()}");
         }
 
@@ -406,6 +407,9 @@ internal class CpmService {
             _console.WriteLine(written
                 ? $"Added {merged} package version(s) to {filePath}"
                 : $"No new package versions to add to {filePath}");
+            if (XDocument.Load(filePath).ElementsNamed("ManagePackageVersionsCentrally").All(e => e.Value.Trim().Equals("false", StringComparison.OrdinalIgnoreCase))) {
+                _console.WriteWarning($"{filePath} does not set ManagePackageVersionsCentrally to true; unless it is enabled elsewhere (e.g. Directory.Build.props), the projects now have no package versions.");
+            }
             return;
         }
 
@@ -451,7 +455,7 @@ internal class CpmService {
         try {
             return await XmlProjectFile.EditAsync(projectPath, RemoveCentralizableVersionDeclarations, cancellationToken);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteError($"Failed to update project file {projectPath}: {ex.FormatMessage()}", ex);
             return false;
         }
