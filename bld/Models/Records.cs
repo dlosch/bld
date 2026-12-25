@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 
 namespace bld.Models;
 
@@ -19,8 +19,8 @@ record class ProjCfg(Proj Proj, string? Configuration, string? Platform = defaul
 
 internal sealed class ProjCfgEqualityComparer : IEqualityComparer<ProjCfg> {
     public bool Equals(ProjCfg? x, ProjCfg? y) {
-        if (x is null || y is null) return false;
         if (ReferenceEquals(x, y)) return true;
+        if (x is null || y is null) return false;
 
         // Compare Path (case insensitive for Windows paths) and Configuration (case insensitive).
         // Platform is part of the identity: the solution parser deliberately emits one entry per

@@ -65,7 +65,7 @@ internal sealed class BuildPropsCommand : BaseCommand {
             var service = new BuildPropsService(Output, options);
             return await service.AnalyzeAsync(rootPath, filterProperties, options.MarkdownOutput, listOnly, includeOverridden, cancellationToken);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             Output.WriteError($"Error analyzing Directory.Build.props: {ex.FormatMessage()}");
             return 1;
         }

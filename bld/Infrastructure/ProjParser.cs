@@ -1,4 +1,4 @@
-﻿
+
 
 using bld.Models;
 using bld.Services;
@@ -68,7 +68,7 @@ internal sealed class ProjParser(IConsoleOutput Output, ErrorSink ErrorSink, Cle
     // Files under the SDK or a VS installation are covered by the tools identity in the cache key;
     // hashing hundreds of them per project would cost what the cache is meant to save.
     private bool IsToolsFile(string path) =>
-        path.StartsWith(ToolsDirectory, StringComparison.OrdinalIgnoreCase)
+        (ToolsDirectory.Length > 0 && path.StartsWith(ToolsDirectory, StringComparison.OrdinalIgnoreCase))
         || (Options.VSRootPath is { Length: > 0 } vsRoot && path.StartsWith(vsRoot, StringComparison.OrdinalIgnoreCase));
 
     private List<string> ContributingFiles(Project project, string projectPath) {

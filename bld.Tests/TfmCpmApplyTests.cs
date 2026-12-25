@@ -144,6 +144,11 @@ public class TfmCpmApplyTests {
     }
 
     [Fact]
+    public void ProjCfgEqualityComparer_TreatsTwoNullsAsEqual() {
+        Assert.True(new ProjCfgEqualityComparer().Equals(null, null));
+    }
+
+    [Fact]
     public void KeepsItsVersion_OnlyForConditionalOrNonLiteralVersions() {
         Assert.False(CpmService.KeepsItsVersion(false, "1.2.3"));
         Assert.False(CpmService.KeepsItsVersion(false, "2.0.0-beta.1"));

@@ -27,6 +27,8 @@ All notable changes to this project are documented in this file.
 - [BUG] `containerize --migrate --apply --delete-dockerfile`: when the Dockerfile could not be deleted (locked, read-only), the run reported "Failed to update" although the project was written, and the next run skipped the project as already containerized. The update is reported as written and the file that could not be deleted is named; the exit code is 1.
 - [BUG] `containerize`: a solution as the root found nothing. Its projects are scanned now, and the Dockerfiles below its directory; `--migrate` skips a Dockerfile whose project is not in the solution.
 - [BUG] `nuget`: a central version given as a property (`<PackageVersion Include="X" Version="$(XVersion)" />`) that `Directory.Build.props` or the project defines was listed as "Unknown". The version from the project's evaluation is used now.
+- [BUG] `build-props`, `containerize`, `cpm`, `tfm`: Ctrl+C was reported as an error with exit code 1. The run ends with "Cancelled." and 130 now, as in `clean`.
+- [BUG] on Windows, a `vswhere` that did not finish blocked every command. It is given up after a few seconds.
 
 ## [0.7.0] - 2026-12-24
 

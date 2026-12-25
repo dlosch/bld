@@ -1,4 +1,4 @@
-﻿using bld.Infrastructure;
+using bld.Infrastructure;
 using bld.Models;
 using System.CommandLine;
 using System.CommandLine.Parsing;
@@ -127,7 +127,7 @@ internal abstract class BaseCommand : Command {
         var ver = Environment.GetEnvironmentVariable("VisualStudioVersion"); // e.g. "17.0"
         vsRoot = Environment.GetEnvironmentVariable("VSINSTALLDIR"); // C:\Program Files\Microsoft Visual Studio\2022\Enterprise\
         if (!string.IsNullOrWhiteSpace(vsRoot) && Directory.Exists(vsRoot)) {
-            var toolsPath = Path.Combine(vsRoot, $"MSBuild\\Microsoft\\VisualStudio\\v{ver ?? "17.0"}");
+            var toolsPath = Path.Combine(vsRoot, "MSBuild", "Microsoft", "VisualStudio", $"v{ver ?? "17.0"}");
             if (Directory.Exists(toolsPath)) {
                 return toolsPath; // Found a valid VSToolsPath
             }

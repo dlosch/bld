@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 
 namespace bld.Infrastructure;
 
@@ -48,14 +48,14 @@ internal static partial class MSBuildHelper {
         if (process is null) {
             return Array.Empty<string>();
         }
-        string output = process.StandardOutput.ReadToEnd();
-        resultList.AddRange(output.GetLines().Where(Directory.Exists));
+        var outputTask = process.StandardOutput.ReadToEndAsync();
         // Reading ExitCode on a process that has not exited throws. vswhere can close stdout and
         // linger, so an ignored timeout here crashed the whole command.
-        if (!process.WaitForExit(3000)) {
+        if (!process.WaitForExit(3000) || !outputTask.Wait(3000)) {
             try { process.Kill(entireProcessTree: true); } catch { /* best effort */ }
             return Array.Empty<string>();
         }
+        resultList.AddRange(outputTask.Result.GetLines().Where(Directory.Exists));
         if (process.ExitCode != 0) {
             return Array.Empty<string>();
         }
