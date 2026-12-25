@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.7.3] - 2026-12-25
+
+- 0.7.2 was not published to NuGet: its release build stopped at two tests that failed on GitHub Actions only. This version has the changes of 0.7.2 and nothing else.
+
 ## [0.7.2] - 2026-12-25
 
 - `clean`: in the picker, **left**/**right** (or **h**/**l**) collapse and expand a project, or every project on the top line. A list longer than the terminal starts with every project collapsed. The lines above and below the visible part are counted.
