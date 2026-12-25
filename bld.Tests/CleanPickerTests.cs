@@ -230,7 +230,7 @@ public class CleanPickerTests {
 
     private static string[] Draw(Spectre.Console.Rendering.IRenderable renderable, int width, int height) {
         var writer = new StringWriter();
-        var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(writer) });
+        var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(writer), Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false } });
         console.Profile.Width = width;
         console.Profile.Height = height;
         console.Write(renderable);
