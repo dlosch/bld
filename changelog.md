@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.7.2] - 2026-12-25
 
 - `clean`: in the picker, **left**/**right** (or **h**/**l**) collapse and expand a project, or every project on the top line. A list longer than the terminal starts with every project collapsed. The lines above and below the visible part are counted.
 - [BUG] `clean`: with a directory several projects build into, the picker was unusable: its heading carries the names of all of them and set the column width for every project, so each project line took several lines, the list outgrew the terminal, and the top of it was cut off with the cursor. The same happened in a narrow terminal. Every entry takes exactly one line now; long names are cut in the middle.
