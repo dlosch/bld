@@ -182,11 +182,12 @@ public class ContainerEnableTests : IDisposable {
         // The same value is not repeated; a different one overrides it in the project, or replaces it in the props.
         var same = Choose("alpine", "ghcr.io", rids: "linux-musl-x64");
         Assert.Equal(["EnableSdkContainerSupport", "ContainerRuntimeIdentifier"], plan.Elements(same, false).Elements().Select(e => e.Name.LocalName));
-        Assert.Contains(plan.Warnings(same, false), w => w.Contains("ContainerFamily=alpine already comes from ../Directory.Build.props"));
+        var props = Path.Combine("..", "Directory.Build.props");
+        Assert.Contains(plan.Warnings(same, false), w => w.Contains($"ContainerFamily=alpine already comes from {props}"));
         var other = Choose("noble");
         Assert.Equal("noble", Setting(plan, other, "ContainerFamily"));
-        Assert.Contains(plan.Warnings(other, false), w => w.Contains("ContainerFamily=noble overrides alpine from ../Directory.Build.props"));
-        Assert.Contains(plan.Warnings(other, true), w => w.Contains("ContainerFamily=alpine from ../Directory.Build.props is replaced"));
+        Assert.Contains(plan.Warnings(other, false), w => w.Contains($"ContainerFamily=noble overrides alpine from {props}"));
+        Assert.Contains(plan.Warnings(other, true), w => w.Contains($"ContainerFamily=alpine from {props} is replaced"));
         Assert.Equal([("ContainerFamily", "noble")], PropsChanges(shared, other));
         Assert.Empty(PropsChanges(shared, Choose("alpine", "ghcr.io")));
     }

@@ -495,7 +495,7 @@ internal sealed class ContainerEnableService {
             if (!shared.Exists) {
                 var group = new XElement("PropertyGroup", changes.Select(c => new XElement(c.Name, c.Value)));
                 var text = "<Project>\n\n  <!-- SDK container publishing: shared by every app below; each one sets EnableSdkContainerSupport -->\n  "
-                    + WithLayout(group, "  ", "\n", 1) + "\n\n</Project>\n";
+                    + WithLayout(group, "  ", "\n", 1).ToString().Replace("\r\n", "\n") + "\n\n</Project>\n";
                 await File.WriteAllTextAsync(shared.Path, text, new UTF8Encoding(false), cancellationToken);
                 return true;
             }
