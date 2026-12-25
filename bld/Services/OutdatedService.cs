@@ -832,11 +832,7 @@ internal class OutdatedService {
                 _console.WriteWarning($"No usable package source for {request.PackageId}.");
                 return (null, false);
             }
-            // Every feed at once: with a private feed next to nuget.org, asking them one after the
-            // other doubled the time per package.
-            var results = await Task.WhenAll(feeds.Select(feed =>
-                NugetMetadataService.GetLatestVersionWithFrameworkCheckAsync(client, options, _console, request, feed, ct).AsTask()));
-            return (NugetMetadataService.PickNewest(results), false);
+            return (await NugetMetadataService.QueryFeedsAsync(client, options, _console, request, feeds, ct), false);
         }
 
         var metadataWatch = Stopwatch.StartNew();

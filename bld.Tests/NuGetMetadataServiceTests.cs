@@ -242,6 +242,30 @@ public class NuGetMetadataServiceTests {
         Assert.DoesNotContain(console.Messages, m => m.Level == "Error");
     }
 
+    /// <summary>Throws what the client's handler throws when its per-request timeout fires.</summary>
+    private sealed class TimeoutHandler : HttpMessageHandler {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new TaskCanceledException("The request was canceled due to the configured timeout of 1s elapsing.", new TimeoutException());
+    }
+
+    /// <summary>
+    /// The request timeout is a TaskCanceledException, so the filter that lets Ctrl+C through let it
+    /// through as well: one slow feed request ended the whole run instead of failing one lookup.
+    /// </summary>
+    [Fact]
+    public async Task GetLatestVersionWithFrameworkCheckAsync_ATimeoutIsAFailedLookupNotACancellation() {
+        using var client = new HttpClient(new TimeoutHandler());
+        var console = new TestConsole();
+        var failed = false;
+
+        var result = await NugetMetadataService.GetLatestVersionWithFrameworkCheckAsync(
+            client, new NugetMetadataOptions(), console, TrainRequest("1.2.3"), onFailed: () => failed = true);
+
+        Assert.Null(result);
+        Assert.True(failed);
+        Assert.Contains(console.Messages, m => m.Level == "Error" && m.Message.Contains("My.Package"));
+    }
+
     private const string TrainPageJson = """
         {
           "@id": "https://api.nuget.org/v3/registration5-gz-semver2/my.package/page0.json",

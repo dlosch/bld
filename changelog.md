@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+- [BUG] `outdated`: a feed request that ran into the timeout ended the whole run. It is a failed lookup for that package now: the run goes on and exits 1. A source whose service index times out is skipped with a warning, like one that is unavailable.
+- [BUG] `outdated`: with several package sources, a source that failed for a package (error status, timeout) was ignored when another one answered, so an older version from that one could be proposed as the latest, with exit code 0. The lookup for that package fails now, a message names the source, and the run exits 1. A source that answers 404 does not have the package, as before.
+
 ## [0.7.0] - 2026-12-24
 
 - [BUG] `outdated`: with `CentralPackageTransitivePinningEnabled`, a `PackageVersion` without a `PackageReference` stayed where it was while the packages depending on it were updated, so restore failed with NU1109 (`OpenTelemetry.Api` pinned at 1.20.1 next to `OpenTelemetry.Extensions.Hosting` 1.22.0). Such entries are transitive pins and are checked and updated like referenced packages now, with the same caps, policies and `--package`/`--exclude` filters, so `--apply` moves them too. They are no longer reported as orphans. Without the property nothing changes.

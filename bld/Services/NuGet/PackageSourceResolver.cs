@@ -170,7 +170,7 @@ internal sealed class PackageSourceResolver {
             _console?.WriteWarning($"Package source {source.Name} ({source.Source}) did not return a NuGet v3 service index; skipped.");
             return null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) {
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
             _console?.WriteWarning($"Package source {source.Name} ({source.Source}) is unavailable and is skipped for this run: {ex.FormatMessage()}");
             return null;
         }

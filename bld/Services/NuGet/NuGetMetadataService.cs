@@ -88,13 +88,18 @@ public static class NugetMetadataService {
     private static DefaultCompatibilityProvider _compatibilityProvider = new DefaultCompatibilityProvider();
 
     /// <param name="feed">Registration endpoint and credentials to use; null means nuget.org as configured in <paramref name="options"/>.</param>
+    /// <param name="onFailed">
+    /// Called when the feed gave no answer (an error, a timeout, a status other than 404). That returns
+    /// null like "the feed has no such package" does; a caller asking several feeds has to tell them apart.
+    /// </param>
     internal static async ValueTask<PackageVersionResult?> GetLatestVersionWithFrameworkCheckAsync(
         HttpClient httpClient,
         NugetMetadataOptions options,
         IConsoleOutput? logger,
         PackageVersionRequest request,
         PackageFeed? feed = null,
-        CancellationToken cancellationToken = default) {
+        CancellationToken cancellationToken = default,
+        Action? onFailed = null) {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(request);
@@ -116,7 +121,7 @@ public static class NugetMetadataService {
             var indexUrl = $"{registrationBase}{request.PackageId.ToLowerInvariant()}/index.json";
             logger?.WriteDebug($"Getting registration index for package {request.PackageId} at {indexUrl}");
 
-            var indexResponse = await GetAsync(indexUrl);
+            using var indexResponse = await GetAsync(indexUrl);
 
             if (!indexResponse.IsSuccessStatusCode) {
                 if (indexResponse.StatusCode == System.Net.HttpStatusCode.NotFound) {
@@ -124,7 +129,8 @@ public static class NugetMetadataService {
                     return null;
                 }
 
-                logger?.WriteInfo($"Failed to get registration index for {request.PackageId}. Status: {indexResponse.StatusCode}");
+                logger?.WriteWarning($"Failed to get the registration index for {request.PackageId}{(feed is null ? "" : $" from {feed.Name}")}. Status: {(int)indexResponse.StatusCode} {indexResponse.StatusCode}");
+                onFailed?.Invoke();
                 return null;
             }
 
@@ -373,10 +379,31 @@ done:
             return null;
         }
         // Cancellation is not a failed lookup; counting it as one reported every package as an error.
-        catch (Exception ex) when (ex is not OperationCanceledException) {
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested) {
             logger?.WriteError($"Error fetching package metadata for {request.PackageId}{(feed is null ? "" : $" from {feed.Name}")}: {ex.FormatMessage()}", ex);
+            onFailed?.Invoke();
             return null;
         }
+    }
+
+    /// <summary>
+    /// One package, every feed that may serve it, merged to the newest answer. A feed that failed fails
+    /// the lookup: it may be the one with the newest version, and merging the others' answers proposed
+    /// an older one as the latest.
+    /// </summary>
+    internal static async Task<PackageVersionResult?> QueryFeedsAsync(
+        HttpClient httpClient,
+        NugetMetadataOptions options,
+        IConsoleOutput? logger,
+        PackageVersionRequest request,
+        IReadOnlyList<PackageFeed> feeds,
+        CancellationToken cancellationToken) {
+        var failed = false;
+        // Every feed at once: with a private feed next to nuget.org, asking them one after the
+        // other doubled the time per package.
+        var results = await Task.WhenAll(feeds.Select(feed =>
+            GetLatestVersionWithFrameworkCheckAsync(httpClient, options, logger, request, feed, cancellationToken, () => failed = true).AsTask()));
+        return failed ? null : PickNewest(results);
     }
 
     /// <summary>Whether a registration page ends below the pin, so it cannot hold a candidate.</summary>

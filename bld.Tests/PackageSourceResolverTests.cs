@@ -43,6 +43,11 @@ public class PackageSourceResolverTests : IDisposable {
             return this;
         }
 
+        public RecordingHandler Throws(string url, Exception exception) {
+            _routes[url] = () => throw exception;
+            return this;
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
             Requests.Add(request);
             var url = request.RequestUri?.AbsoluteUri ?? string.Empty;
@@ -198,6 +203,18 @@ public class PackageSourceResolverTests : IDisposable {
         Assert.Single(_console.Messages, m => m.Level == "Warning" && m.Message.Contains("unavailable"));
     }
 
+    /// <summary>The request timeout is a TaskCanceledException; taken for a cancellation it ended the run.</summary>
+    [Fact]
+    public async Task SourceThatTimesOut_IsSkippedLikeAnUnavailableOne() {
+        var handler = new RecordingHandler().Throws(InternalIndex, new TaskCanceledException("The request timed out.", new TimeoutException()));
+        var resolver = Resolver(WriteConfig(MappedConfig), handler, ignoreMapping: true);
+
+        var feeds = await resolver.GetFeedsForAsync("A", CancellationToken.None);
+
+        Assert.Equal(new[] { "nuget.org" }, feeds.Select(f => f.Name));
+        Assert.Single(_console.Messages, m => m.Level == "Warning" && m.Message.Contains("unavailable"));
+    }
+
     [Fact]
     public async Task SourceWithoutRegistrationResource_IsSkipped() {
         var handler = new RecordingHandler().Json(InternalIndex, ServiceIndex(("SearchQueryService", "https://feed.contoso.test/v3/query")));
@@ -296,6 +313,33 @@ public class PackageSourceResolverTests : IDisposable {
         var best = NugetMetadataService.PickNewest(new[] { Found("2.0.0"), null, Found("3.5.0"), Found("3.4.9") });
 
         Assert.Equal("3.5.0", best!.TargetFrameworkVersions.Values.Single());
+    }
+
+    /// <summary>
+    /// A feed that failed may be the one with the newest version. Its null was dropped like the null
+    /// of a feed without the package, so the other feed's version was proposed as the latest, exit code 0.
+    /// </summary>
+    [Fact]
+    public async Task QueryFeeds_AFailedFeedFailsTheLookup_AFeedWithoutThePackageDoesNot() {
+        var answering = new PackageFeed("internal", InternalRegistration36);
+        var other = new PackageFeed("mirror", "https://mirror.contoso.test/v3/registrations/");
+        var indexUrl = InternalRegistration36 + "contoso.auth/index.json";
+        var pageUrl = InternalRegistration36 + "contoso.auth/page0.json";
+        RecordingHandler Handler() => new RecordingHandler()
+            .Json(indexUrl, $$"""{ "count": 1, "items": [ { "@id": "{{pageUrl}}", "@type": "catalog:CatalogPage", "count": 1 } ] }""")
+            .Json(pageUrl, """
+                { "count": 1, "items": [ { "catalogEntry": { "id": "Contoso.Auth", "version": "3.1.0", "listed": true,
+                  "dependencyGroups": [ { "targetFramework": "net8.0", "dependencies": [] } ] } } ] }
+                """);
+        var request = new PackageVersionRequest { PackageId = "Contoso.Auth", CompatibleTargetFrameworks = ["net8.0"] };
+
+        var found = await NugetMetadataService.QueryFeedsAsync(new HttpClient(Handler()), new NugetMetadataOptions(), _console, request, [answering, other], default);
+        Assert.Contains("3.1.0", found!.TargetFrameworkVersions.Values);
+
+        var failing = Handler().Status(other.RegistrationBaseUrl + "contoso.auth/index.json", HttpStatusCode.ServiceUnavailable);
+        var failed = await NugetMetadataService.QueryFeedsAsync(new HttpClient(failing), new NugetMetadataOptions(), _console, request, [answering, other], default);
+        Assert.Null(failed);
+        Assert.Contains(_console.Messages, m => m.Level == "Warning" && m.Message.Contains("mirror") && m.Message.Contains("503"));
     }
 
     [Fact]
