@@ -203,6 +203,10 @@ internal class DockerfileParser {
     public static Task<List<string>> FindDockerfilesAsync(string rootPath, int maxDepth = 3, Action<string, Exception>? onError = null) {
         var dockerfiles = new List<string>();
 
+        if (File.Exists(rootPath) && bld.Models.CleaningOptions.FilterSupportedSlnFileFormats(rootPath)) {
+            rootPath = Path.GetDirectoryName(Path.GetFullPath(rootPath))!;
+        }
+
         // A Dockerfile passed directly as the root used to yield nothing at all.
         if (File.Exists(rootPath)) {
             if (IsDockerfileName(Path.GetFileName(rootPath))) dockerfiles.Add(rootPath);

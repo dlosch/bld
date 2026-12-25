@@ -297,5 +297,33 @@ public class CommandSafetyTests {
         }
     }
 
+    /// <summary>
+    /// With a solution as the root, --migrate --apply writes the solution's projects only. The project next
+    /// to a Dockerfile is found without it being listed anywhere, so one outside the solution was in reach.
+    /// </summary>
+    [Fact]
+    public async Task ContainerizeCommand_MigrateASolution_LeavesProjectsOutsideItAlone() {
+        const string project = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n";
+        var root = Path.Combine(Path.GetTempPath(), $"bld-containerize-{Guid.NewGuid():N}");
+        try {
+            foreach (var name in new[] { "App", "Other" }) {
+                Directory.CreateDirectory(Path.Combine(root, name));
+                await File.WriteAllTextAsync(Path.Combine(root, name, $"{name}.csproj"), project);
+                await File.WriteAllTextAsync(Path.Combine(root, name, "Dockerfile"), $"FROM mcr.microsoft.com/dotnet/aspnet:10.0\nUSER app\nENTRYPOINT [\"dotnet\", \"{name}.dll\"]\n");
+            }
+            var solution = Path.Combine(root, "App.slnx");
+            await File.WriteAllTextAsync(solution, "<Solution>\n  <Project Path=\"App/App.csproj\" />\n</Solution>\n");
+
+            var exitCode = await new ContainerizeCommand(new TestConsole()).Parse(["--migrate", "--apply", solution]).InvokeAsync();
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("EnableSdkContainerSupport", await File.ReadAllTextAsync(Path.Combine(root, "App", "App.csproj")));
+            Assert.Equal(project, await File.ReadAllTextAsync(Path.Combine(root, "Other", "Other.csproj")));
+        }
+        finally {
+            Directory.Delete(root, true);
+        }
+    }
+
     #endregion
 }

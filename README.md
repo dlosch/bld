@@ -383,7 +383,7 @@ Before writing, the command checks the packages it is about to update in both di
 - `--list`, `-l` — Show file paths only. Default: `false`.
 - `--projects` — Scan for SDK-style container projects. Default: `false`.
 - `--all`, `-a` — Scan Dockerfiles and container projects together.
-- `--migrate`, `-m` — Migrate each Dockerfile to SDK container properties on the project it builds. Prints the `PropertyGroup`/`ItemGroup` it would add per Dockerfile; nothing is written without `--apply`. Needs no MSBuild evaluation.
+- `--migrate`, `-m` — Migrate each Dockerfile to SDK container properties on the project it builds. Prints the `PropertyGroup`/`ItemGroup` it would add per Dockerfile; nothing is written without `--apply`. With a solution as the root, only the Dockerfiles below its directory that build one of its projects. Needs no MSBuild evaluation.
 - `--apply` — With `--migrate`, write the properties into the project files. The file's indentation, line endings and BOM are kept; the new groups are appended before `</Project>` under a comment naming the Dockerfile.
 - `--delete-dockerfile` — With `--migrate --apply`, delete the migrated Dockerfile and strip the Visual Studio container-tools leftovers from the project: the `Docker*` properties (`DockerDefaultTargetOS`, `DockerfileContext`, ...), the `Microsoft.VisualStudio.Azure.Containers.Tools.Targets` package reference and a `<None Include="Dockerfile" />` item. Without it the Dockerfile stays and those settings are only reported.
 - `--allow-unsupported` (old name: `--force`, still accepted) — With `--migrate`, migrate a Dockerfile whose runtime image has instructions the SDK cannot express (see below). They are listed and dropped.

@@ -40,7 +40,7 @@ internal record CleaningOptions {
     public int MaxDegreeOfParallelism { get; init; } = Math.Max(1, Environment.ProcessorCount >> 1);
     public bool MarkdownOutput { get; init; } = false;
 
-    private static bool FilterSupportedSlnFileFormats(string file) =>
+    internal static bool FilterSupportedSlnFileFormats(string file) =>
         file.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
         || file.EndsWith(".slnf", StringComparison.OrdinalIgnoreCase)
         || file.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase);

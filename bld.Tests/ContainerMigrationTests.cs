@@ -894,6 +894,24 @@ public class ContainerMigrationTests : IDisposable {
         Assert.Equal(vbproj, (await PlanAsync(false, vbDockerfile, [.. found])).ProjectPath);
     }
 
+    /// <summary>
+    /// A solution as the root yielded neither projects nor Dockerfiles, as if it were empty. It names
+    /// its projects, wherever they are; the Dockerfiles are those below its directory.
+    /// </summary>
+    [Fact]
+    public async Task Scan_ASolutionYieldsItsProjectsAndTheDockerfilesBelowIt() {
+        var api = Write("Api/Api.csproj", WebProject);
+        Write("Other/Other.csproj", WebProject);
+        var dockerfile = Write("Api/Dockerfile", "FROM mcr.microsoft.com/dotnet/aspnet:8.0\n");
+        var solution = Write("App.slnx", "<Solution>\n  <Project Path=\"Api/Api.csproj\" />\n</Solution>\n");
+        MSBuildService.RegisterMSBuildDefaults(_console, new bld.Models.CleaningOptions());
+        var errors = new List<string>();
+
+        Assert.Equal([api], await ProjectContainerScanner.FindProjectFilesAsync(solution, onError: (path, ex) => errors.Add($"{path}: {ex.Message}")));
+        Assert.Equal([dockerfile], await DockerfileParser.FindDockerfilesAsync(solution));
+        Assert.Empty(errors);
+    }
+
     [Fact]
     public async Task Plan_MultiTargetingProject_UsesTheFrameworkOfTheImage() {
         var project = Write("App/App.csproj", WebProject.Replace("<TargetFramework>net8.0</TargetFramework>", "<TargetFrameworks>net8.0;net9.0</TargetFrameworks>"));

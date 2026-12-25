@@ -27,6 +27,14 @@ internal class ProjectContainerScanner {
         // Accept a project file directly, matching the documented "Root directory, .sln, or project file".
         if (File.Exists(rootPath)) {
             if (SlnScanner.IsProjectFile(rootPath)) projects.Add(rootPath);
+            else if (CleaningOptions.FilterSupportedSlnFileFormats(rootPath)) {
+                try {
+                    projects.AddRange(SolutionProjects(rootPath));
+                }
+                catch (Exception ex) {
+                    onError?.Invoke(rootPath, ex);
+                }
+            }
             return Task.FromResult(projects);
         }
 
@@ -38,6 +46,16 @@ internal class ProjectContainerScanner {
 
         return Task.FromResult(projects);
     }
+
+    // Its own method, not inlined: the solution parser needs MSBuild's assemblies, which must not be
+    // touched when only a directory or a project file is scanned.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static List<string> SolutionProjects(string solutionPath) =>
+        SlnFileHelper.EnumerateIncludedMSBuildProjects(SlnFileHelper.ParseWithFilter(solutionPath))
+            .Select(p => p.AbsolutePath)
+            .Where(p => File.Exists(p) && bld.Services.ContainerMigrationService.IsDotnetProject(p))
+            .Distinct(DirExt.PathComparer)
+            .ToList();
 
     private static void FindProjectFilesRecursive(string currentPath, int currentDepth, int maxDepth, List<string> projects, Action<string, Exception>? onError) {
         if (currentDepth > maxDepth) {

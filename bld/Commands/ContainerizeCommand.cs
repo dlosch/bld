@@ -196,6 +196,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
         Output.WriteLine("");
 
         bool foundAny = false;
+        var displayRoot = Directory.Exists(rootPath) ? rootPath : Path.GetDirectoryName(rootPath)!;
 
         // Scan for .NET container projects
         if (shouldScanProjects) {
@@ -226,7 +227,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                     var rows = containerProjects
                         .OrderBy(project => project.ProjectName, StringComparer.OrdinalIgnoreCase)
                         .Select(project => {
-                            var relativePath = Path.GetRelativePath(rootPath, project.ProjectPath);
+                            var relativePath = Path.GetRelativePath(displayRoot, project.ProjectPath);
                             return (IReadOnlyList<string?>)new[] {
                                 project.ProjectName,
                                 relativePath,
@@ -251,7 +252,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                     Output.WriteLine("");
 
                     foreach (var project in containerProjects) {
-                        var relativePath = Path.GetRelativePath(rootPath, project.ProjectPath);
+                        var relativePath = Path.GetRelativePath(displayRoot, project.ProjectPath);
                         Output.WriteLine($"  • {project.ProjectName} ({relativePath})");
 
                         if (!listOnly) {
@@ -302,7 +303,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                         var rows = dockerfiles
                             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
                             .Select(dockerfile => (IReadOnlyList<string?>)new[] {
-                                Path.GetRelativePath(rootPath, dockerfile)
+                                Path.GetRelativePath(displayRoot, dockerfile)
                             });
                         MarkdownTableFormatter.Write(Output, "Dockerfiles (markdown)", new[] { "Dockerfile" }, rows);
                     }
@@ -311,7 +312,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                         foreach (var dockerfile in dockerfiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase)) {
                             var info = await DockerfileParser.ParseAsync(dockerfile);
                             rows.Add(new[] {
-                                Path.GetRelativePath(rootPath, dockerfile),
+                                Path.GetRelativePath(displayRoot, dockerfile),
                                 string.Join(", ", info.BaseImages),
                                 string.Join(", ", info.Stages),
                                 string.Join(", ", info.ExposedPorts),
@@ -333,7 +334,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                     Output.WriteLine("");
 
                     foreach (var dockerfile in dockerfiles) {
-                        var relativePath = Path.GetRelativePath(rootPath, dockerfile);
+                        var relativePath = Path.GetRelativePath(displayRoot, dockerfile);
                         Output.WriteLine($"  • {relativePath}");
 
                         if (!listOnly) {
@@ -631,6 +632,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
         List<string> projectFiles;
         var searchRoot = Directory.Exists(rootPath) ? rootPath : Path.GetDirectoryName(rootPath)!;
         string Rel(string path) => Path.GetRelativePath(searchRoot, path);
+        var isSolution = File.Exists(rootPath) && CleaningOptions.FilterSupportedSlnFileFormats(rootPath);
         if (File.Exists(rootPath) && SlnScanner.IsProjectFile(rootPath)) {
             // Same discovery as the directory scan, limited to the project's own directory.
             dockerfiles = await DockerfileParser.FindDockerfilesAsync(searchRoot, 0, ReportScanFailure);
@@ -638,7 +640,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
         }
         else {
             dockerfiles = await DockerfileParser.FindDockerfilesAsync(rootPath, depth, ReportScanFailure);
-            projectFiles = await ProjectContainerScanner.FindProjectFilesAsync(searchRoot, depth, ReportScanFailure);
+            projectFiles = await ProjectContainerScanner.FindProjectFilesAsync(isSolution ? rootPath : searchRoot, depth, ReportScanFailure);
         }
 
         Output.WriteInfo($"Scanning: {rootPath}");
@@ -659,6 +661,9 @@ internal sealed class ContainerizeCommand : BaseCommand {
             cancellationToken.ThrowIfCancellationRequested();
             try {
                 var plan = await service.PlanAsync(dockerfile, projectFiles, cancellationToken, searchRoot);
+                if (isSolution && plan.SkipReason is null && plan.ProjectPath is { } found && !projectFiles.Contains(found, DirExt.PathComparer)) {
+                    plan.SkipReason = $"{Rel(found)} is not in the solution";
+                }
                 // Two Dockerfiles for one project (debug and release variants) cannot both win.
                 if (plan.SkipReason is null && plan.ProjectPath is { } project) {
                     if (claimed.TryGetValue(project, out var first)) {
