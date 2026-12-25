@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 - [BUG] `outdated`: a feed request that ran into the timeout ended the whole run. It is a failed lookup for that package now: the run goes on and exits 1. A source whose service index times out is skipped with a warning, like one that is unavailable.
 - [BUG] `outdated`: with several package sources, a source that failed for a package (error status, timeout) was ignored when another one answered, so an older version from that one could be proposed as the latest, with exit code 0. The lookup for that package fails now, a message names the source, and the run exits 1. A source that answers 404 does not have the package, as before.
+- [BUG] `outdated`: when no package references were found because the projects could not be loaded, the run exited 0. The errors are listed now and the exit code is 1.
+- [BUG] `outdated`: with nothing checked in the picker, the run ended with "All packages are up to date!". It says how many available updates were left as they are now.
+- [BUG] `outdated --verify-restore`: Ctrl+C left the `dotnet restore` running. It is stopped now.
+- [BUG] `outdated undo`: a run cancelled part-way kept the edits it had already taken back in the record. A `PackageVersion` with a `Condition` was reverted too when it held the version the update wrote, although `--apply` never writes one. For a `PackageDownload` changed by a newer run, the message names the run to undo first.
 
 ## [0.7.0] - 2026-12-24
 

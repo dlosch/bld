@@ -149,6 +149,25 @@ public class UndoServiceTests : IDisposable {
         Assert.DoesNotContain(console.Messages, m => m.Level == "Warning");
     }
 
+    /// <summary>
+    /// Regression: apply never writes a conditioned PackageVersion, but undo took one that happened to
+    /// hold the run's target version for its own and reverted it too.
+    /// </summary>
+    [Fact]
+    public async Task Undo_LeavesAConditionedPackageVersionAlone() {
+        await RecordFullRunAsync();
+        var pinned = "<PackageVersion Include=\"MassTransit\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)'=='net48'\" />";
+        var edited = (await File.ReadAllTextAsync(_props)).Replace("  </ItemGroup>", "    " + pinned + "\r\n  </ItemGroup>");
+        await File.WriteAllTextAsync(_props, edited);
+
+        var exit = await UndoAsync(new TestConsole());
+
+        Assert.Equal(0, exit);
+        var text = await File.ReadAllTextAsync(_props);
+        Assert.Contains("<PackageVersion Include=\"MassTransit\" Version=\"8.4.1\" />", text);
+        Assert.Contains(pinned, text);
+    }
+
     [Fact]
     public async Task Undo_SkipsAValueChangedByHandAndKeepsThatEditInTheJournal() {
         await RecordFullRunAsync();

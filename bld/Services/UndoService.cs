@@ -103,16 +103,24 @@ internal sealed class UndoService {
             chosen = revertable;
         }
 
-        var (reverted, failed) = await RevertAsync(root, chosen, cancellationToken);
-
-        // The journal keeps what was not taken back, so the next undo pops the rest.
-        var remaining = chosenRun.Entry.Edits.Where(e => !reverted.Contains(e)).ToList();
+        var reverted = new HashSet<JournalEdit>();
+        bool failed;
+        List<JournalEdit> remaining;
         try {
-            if (remaining.Count == 0) UpdateJournal.Delete(chosenRun.Path);
-            else UpdateJournal.Rewrite(chosenRun.Path, chosenRun.Entry with { Edits = remaining });
+            failed = await RevertAsync(root, chosen, reverted, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            _console.WriteWarning($"Could not update the undo journal {chosenRun.Path}: {ex.FormatMessage()}");
+        finally {
+            // The journal keeps what was not taken back, so the next undo pops the rest.
+            remaining = chosenRun.Entry.Edits.Where(e => !reverted.Contains(e)).ToList();
+            if (reverted.Count > 0) {
+                try {
+                    if (remaining.Count == 0) UpdateJournal.Delete(chosenRun.Path);
+                    else UpdateJournal.Rewrite(chosenRun.Path, chosenRun.Entry with { Edits = remaining });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    _console.WriteWarning($"Could not update the undo journal {chosenRun.Path}: {ex.FormatMessage()}");
+                }
+            }
         }
         if (reverted.Count > 0 && remaining.Count > 0) {
             _console.WriteLine($"{remaining.Count} edit(s) left in the run; run `bld outdated undo` again to revert them.");
@@ -170,7 +178,7 @@ internal sealed class UndoService {
                     : newerRuns.FirstOrDefault(r => r.Edits.Any(e =>
                         e.File.Equals(edit.File, StringComparison.OrdinalIgnoreCase)
                         && e.Package.Equals(edit.Package, StringComparison.OrdinalIgnoreCase)
-                        && e.To == actual));
+                        && (e.To == actual || (edit.Kind == EditKind.PackageDownload && e.To is { } entry && Parts(actual).Contains(entry)))));
                 var reason = blame is null ? "changed since" : $"run {Local(blame.WrittenAt)} wrote it; undo that run first";
                 result.Add(new Inspection(edit, false, actual, reason));
             }
@@ -178,8 +186,8 @@ internal sealed class UndoService {
         return result;
     }
 
-    private async Task<(HashSet<JournalEdit> Reverted, bool Failed)> RevertAsync(string root, IReadOnlyList<JournalEdit> chosen, CancellationToken cancellationToken) {
-        var reverted = new HashSet<JournalEdit>();
+    /// <summary>Fills <paramref name="reverted"/> file by file, so it is accurate even when cancelled; returns whether a file failed.</summary>
+    private async Task<bool> RevertAsync(string root, IReadOnlyList<JournalEdit> chosen, HashSet<JournalEdit> reverted, CancellationToken cancellationToken) {
         var failed = false;
         foreach (var file in chosen.GroupBy(e => e.File, StringComparer.OrdinalIgnoreCase)) {
             var done = new List<JournalEdit>();
@@ -208,7 +216,7 @@ internal sealed class UndoService {
             else if (done.Count == 1) _console.WriteLine($"Reverted {done[0].Package} to {BackTo(done[0])} in {name}");
             else _console.WriteLine($"Reverted {done.Count} package(s) in {name}");
         }
-        return (reverted, failed);
+        return failed;
     }
 
     /// <summary>A place in the document an edit wrote to: read the value it holds, or put another one there.</summary>
@@ -222,7 +230,7 @@ internal sealed class UndoService {
         var slots = new List<Slot>();
         switch (edit.Kind) {
             case EditKind.PackageVersion:
-                foreach (var element in doc.ElementsNamed("PackageVersion").Concat(doc.ElementsNamed("GlobalPackageReference")).Where(e => IsPackage(e, edit.Package))) {
+                foreach (var element in doc.ElementsNamed("PackageVersion").Concat(doc.ElementsNamed("GlobalPackageReference")).Where(e => IsPackage(e, edit.Package) && !e.IsConditioned())) {
                     AddVersionSlot(slots, element, "Version");
                 }
                 break;

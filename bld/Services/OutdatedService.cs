@@ -766,7 +766,8 @@ internal class OutdatedService {
 
         if (allPackageReferences.Count == 0) {
             _console.WriteLine("No package references found.");
-            return 0;
+            errorSink.WriteTo();
+            return ExitCode(errorSink, evaluationFailures, metadataFailures);
         }
 
         _console.WriteLine($"Found {allPackageReferences.Count} unique packages across {cache.Count} projects");
@@ -1028,6 +1029,7 @@ internal class OutdatedService {
         // Dependency consistency check for non-interactive runs. --interactive resolves the same
         // conflicts through its own prompts below, so running both would ask and warn twice.
         var conflictHeldBack = 0;
+        var notSelected = 0;
         if (!interactive && outdatedPerPackage.Count > 0) {
             // The warning is all the user gets, so the reason has to match the branch that produced
             // it. Order matters: a package can be both capped and dropped, and the proximate reason
@@ -1181,6 +1183,7 @@ internal class OutdatedService {
                     dropped++;
                 }
             }
+            notSelected = dropped;
             _console.WriteInfo($"Interactive selection: {picks.Count} package(s) selected, {dropped} skipped.");
 
             if (picks.Count > 0) {
@@ -1207,6 +1210,9 @@ internal class OutdatedService {
             else if (conflictHeldBack > 0) {
                 // Updates existed; they were all withheld. Saying "up to date" here would be a lie.
                 _console.WriteLine($"Nothing left to update: all {conflictHeldBack} candidate(s) were held back by the dependency check.");
+            }
+            else if (notSelected > 0) {
+                _console.WriteLine($"Nothing selected: {notSelected} available update(s) left as they are.");
             }
             else {
                 _console.WriteLine("All packages are up to date!");
@@ -1585,7 +1591,13 @@ internal class OutdatedService {
             }
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            await process.WaitForExitAsync(cancellationToken);
+            try {
+                await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) {
+                try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+                throw;
+            }
 
             List<string> snapshot;
             lock (lines) snapshot = lines.ToList();
