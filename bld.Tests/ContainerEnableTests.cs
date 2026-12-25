@@ -287,7 +287,7 @@ public class ContainerEnableTests : IDisposable {
         Assert.True(await new ContainerEnableService(_console).ApplyAsync(plan, Choose("alpine", rids: "linux-musl-x64"), false, default));
 
         var text = await File.ReadAllTextAsync(project);
-        Assert.StartsWith("\uFEFF<Project", text);
+        Assert.Equal(Encoding.UTF8.GetPreamble(), (await File.ReadAllBytesAsync(project))[..3]);
         Assert.EndsWith(
             "    </PropertyGroup>\r\n" +
             "\r\n" +
