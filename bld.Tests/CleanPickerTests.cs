@@ -151,6 +151,93 @@ public class CleanPickerTests {
     }
 
     [Fact]
+    public void Collapsed_WhenTheListIsLongerThanThePage() {
+        Assert.Equal(Enumerable.Range(0, 9), new CleanPickerState(SampleModel(), pageSize: 9).Visible);
+
+        var state = new CleanPickerState(SampleModel(), pageSize: 8);
+        Assert.Equal(new[] { 0, 1, 4 }, state.Visible);
+        Assert.Equal(new[] { P("App", "bin"), P("Tests", "bin") }, Selected(state));
+
+        state.Handle(CleanPickerKey.Down);
+        state.Handle(CleanPickerKey.Down);
+        Assert.Equal("Tests", state.Lines[state.Cursor].Name);
+        state.Handle(CleanPickerKey.Obj);
+        state.Handle(CleanPickerKey.Confirm);
+        Assert.Equal(new[] { P("App", "bin"), P("Tests", "bin"), P("Tests", "obj") }, state.Result().Selected);
+    }
+
+    [Fact]
+    public void CollapseAndExpand_ActOnTheProjectUnderTheCursorOrOnAll() {
+        var state = Drive(SampleModel(), CleanPickerKey.Down, CleanPickerKey.Collapse);
+        Assert.Equal(new[] { 0, 1, 4, 5, 6, 7, 8 }, state.Visible);
+        state.Handle(CleanPickerKey.Down);
+        Assert.Equal("Tests", state.Lines[state.Cursor].Name);
+
+        state.Handle(CleanPickerKey.End);
+        Assert.Equal(P("Tests", "TestResults"), state.Lines[state.Cursor].Row?.Path);
+        state.Handle(CleanPickerKey.Expand);
+        Assert.Equal(8, state.Cursor);
+        state.Handle(CleanPickerKey.Collapse);
+        Assert.Equal(4, state.Cursor);
+        Assert.Equal(new[] { 0, 1, 4 }, state.Visible);
+        state.Handle(CleanPickerKey.End);
+        Assert.Equal(4, state.Cursor);
+
+        state.Handle(CleanPickerKey.Home);
+        state.Handle(CleanPickerKey.Expand);
+        Assert.Equal(9, state.Visible.Count);
+        state.Handle(CleanPickerKey.Collapse);
+        Assert.Equal(new[] { 0, 1, 4 }, state.Visible);
+    }
+
+    /// <summary>
+    /// A directory shared by a dozen projects carries all their names, and that one line set the name
+    /// column for every project: each header wrapped onto three lines, the frame outgrew the terminal,
+    /// and its top was cut off together with the cursor.
+    /// </summary>
+    [Theory]
+    [InlineData(200, 50)]
+    [InlineData(120, 30)]
+    [InlineData(100, 24)]
+    [InlineData(80, 24)]
+    [InlineData(106, 24)]
+    [InlineData(70, 24)]
+    [InlineData(60, 20)]
+    public void Render_FitsTheTerminalAndShowsTheCursorWhereverItIs(int width, int height) {
+        var names = Enumerable.Range(0, 40).Select(i => $"Contoso.Platform.Service{i:D2}").ToList();
+        var groups = names.Select(n => new CleanPickerGroup(n, new[] {
+            Row(n, "bin", CleanCategory.Bin), Row(n, "obj", CleanCategory.Obj), Row(n, "publish", CleanCategory.Publish), Row(n, "TestResults", CleanCategory.TestResults),
+        })).Append(new CleanPickerGroup(string.Join(" + ", names), new[] { Row("shared", "bin", CleanCategory.Bin) })).ToList();
+        var model = new CleanPickerModel(groups, new HashSet<CleanCategory> { CleanCategory.Bin });
+        const string title = "[bold]Select what to delete[/] (161 directories, 161.0 MiB)";
+        var pageSize = CleanPickerRenderer.PageSize(title, height, width);
+        var state = new CleanPickerState(model, pageSize);
+        Assert.Equal(groups.Count + 1, state.Visible.Count);
+        var headers = Draw(CleanPickerRenderer.Render(state, title, pageSize, width), width, height).Where(l => l.StartsWith("  + ", StringComparison.Ordinal)).ToList();
+        Assert.True(headers.Count > 5);
+        Assert.Equal(headers.Count, headers.Distinct().Count());
+
+        foreach (var key in new[] { CleanPickerKey.None, CleanPickerKey.PageDown, CleanPickerKey.End, CleanPickerKey.Home, CleanPickerKey.Expand, CleanPickerKey.PageDown, CleanPickerKey.End }) {
+            state.Handle(key);
+            var screen = Draw(CleanPickerRenderer.Render(state, title, pageSize, width), width, height);
+
+            Assert.True(screen.Length < height, $"{key}: {screen.Length} lines leave no room for the cursor on a screen of {height}");
+            Assert.All(screen, line => Assert.True(line.Length <= width, line));
+            Assert.Single(screen, line => line.StartsWith("> ", StringComparison.Ordinal));
+            Assert.StartsWith("Select what to delete", screen[0], StringComparison.Ordinal);
+        }
+    }
+
+    private static string[] Draw(Spectre.Console.Rendering.IRenderable renderable, int width, int height) {
+        var writer = new StringWriter();
+        var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(writer) });
+        console.Profile.Width = width;
+        console.Profile.Height = height;
+        console.Write(renderable);
+        return writer.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+    }
+
+    [Fact]
     public void Render_ShowsMixedCategoriesAndSizesOnHeaders() {
         var state = Drive(SampleModel(), CleanPickerKey.Down, CleanPickerKey.Down, CleanPickerKey.Down, CleanPickerKey.Down, CleanPickerKey.Obj, CleanPickerKey.Home);
 

@@ -23,6 +23,9 @@ internal enum CleanPickerKey {
     Publish,
     Package,
     TestResults,
+    /// <summary>Hide the directories of the project under the cursor; of every project on the top line.</summary>
+    Collapse,
+    Expand,
     Confirm,
     Cancel,
 }
@@ -160,7 +163,8 @@ internal enum CategoryState {
 /// per project, a line per directory. A category key flips that category in the scope under the
 /// cursor - every project on the top line, one project on its line or on one of its rows - so the
 /// global toggle and the per-project override are the same key in a different place. Space flips
-/// one directory, or everything in the scope on a header.
+/// one directory, or everything in the scope on a header. A collapsed project hides its directory
+/// lines and nothing else: they keep their checkmarks and every key on the header still reaches them.
 /// </summary>
 internal sealed class CleanPickerState {
     internal sealed class Line {
@@ -176,8 +180,10 @@ internal sealed class CleanPickerState {
     }
 
     private readonly List<Line> _lines = new();
+    private readonly HashSet<int> _collapsed = new();
 
-    internal CleanPickerState(CleanPickerModel model) {
+    /// <param name="pageSize">How many lines fit on the screen; a longer list starts with every project collapsed.</param>
+    internal CleanPickerState(CleanPickerModel model, int pageSize = int.MaxValue) {
         _lines.Add(new Line { IsAll = true, Name = "All projects" });
         foreach (var group in model.Groups) {
             _lines.Add(new Line { Name = group.Name });
@@ -187,9 +193,13 @@ internal sealed class CleanPickerState {
             }
         }
         Categories = model.Groups.SelectMany(g => g.Rows).Select(r => r.Category).Distinct().OrderBy(c => c).ToList();
+        if (_lines.Count > pageSize) SetCollapsed(true);
     }
 
     internal IReadOnlyList<Line> Lines => _lines;
+    /// <summary>Indexes into <see cref="Lines"/> of what is not hidden in a collapsed project; the cursor only stops on these.</summary>
+    internal List<int> Visible => Enumerable.Range(0, _lines.Count).Where(i => !_collapsed.Contains(_lines[i].GroupIndex)).ToList();
+    internal bool IsCollapsed(int headerIndex) => _collapsed.Contains(headerIndex);
     /// <summary>The categories any row has, in enum order; the columns the headers show.</summary>
     internal IReadOnlyList<CleanCategory> Categories { get; }
     /// <summary>Starts on the top line, so the first category key acts on every project.</summary>
@@ -204,7 +214,7 @@ internal sealed class CleanPickerState {
             case CleanPickerKey.PageUp: Move(-10); break;
             case CleanPickerKey.PageDown: Move(10); break;
             case CleanPickerKey.Home: Cursor = 0; break;
-            case CleanPickerKey.End: Cursor = Math.Max(0, _lines.Count - 1); break;
+            case CleanPickerKey.End: Cursor = Visible[^1]; break;
             case CleanPickerKey.Toggle: Toggle(); break;
             case CleanPickerKey.SelectAll: SetAll(true); break;
             case CleanPickerKey.SelectNone: SetAll(false); break;
@@ -213,14 +223,28 @@ internal sealed class CleanPickerState {
             case CleanPickerKey.Publish: ToggleCategory(CleanCategory.Publish); break;
             case CleanPickerKey.Package: ToggleCategory(CleanCategory.Package); break;
             case CleanPickerKey.TestResults: ToggleCategory(CleanCategory.TestResults); break;
+            case CleanPickerKey.Collapse: SetCollapsed(true); break;
+            case CleanPickerKey.Expand: SetCollapsed(false); break;
             case CleanPickerKey.Confirm: Done = true; break;
             case CleanPickerKey.Cancel: Done = Cancelled = true; break;
         }
     }
 
     private void Move(int delta) {
-        if (_lines.Count == 0) return;
-        Cursor = Math.Clamp(Cursor + delta, 0, _lines.Count - 1);
+        var visible = Visible;
+        Cursor = visible[Math.Clamp(visible.IndexOf(Cursor) + delta, 0, visible.Count - 1)];
+    }
+
+    /// <summary>Every project on the top line, one project elsewhere. Collapsing from a row moves the cursor to its project line.</summary>
+    private void SetCollapsed(bool collapsed) {
+        var current = _lines[Cursor];
+        if (current.Row is not null) {
+            if (!collapsed) return;
+            Cursor = current.GroupIndex;
+        }
+        var headers = current.IsAll ? Enumerable.Range(1, _lines.Count - 1).Where(i => _lines[i].IsHeader) : new[] { Cursor };
+        if (collapsed) _collapsed.UnionWith(headers);
+        else _collapsed.ExceptWith(headers);
     }
 
     /// <summary>The rows a category key or a header toggle acts on.</summary>
@@ -287,30 +311,42 @@ internal sealed class CleanPickerState {
 /// <summary>Draws a <see cref="CleanPickerState"/>; pure, like <see cref="PackagePickerRenderer"/>.</summary>
 internal static class CleanPickerRenderer {
     internal const string Instructions =
-        "[grey]up/down: move   space: toggle   b/o/p/g/t: bin/obj/publish/package/test results - every project on the top line, one project below it   a/n: all/none   enter: confirm   esc: cancel[/]";
+        "[grey]up/down: move   left/right: collapse/expand   space: toggle   b/o/p/g/t: bin/obj/publish/package/test results - every project on the top line, one project below it   a/n: all/none   enter: confirm   esc: cancel[/]";
 
     internal static int PageSize(string title, int height, int width) =>
         PackagePickerRenderer.PageSize(title, Instructions, height, width);
 
     internal static IRenderable Render(CleanPickerState state, string title, int pageSize, int width) {
         var lines = new List<IRenderable> { new Markup(title), new Markup(Instructions), Text.Empty };
-        var nameWidth = NameWidth(state);
+        var nameWidth = NameWidth(state, width);
+        var visible = state.Visible;
 
-        var (first, last) = PackagePickerRenderer.Viewport(state.Cursor, state.Lines.Count, pageSize);
-        if (first > 0) lines.Add(new Markup("[grey]  ... more above ...[/]"));
+        var (first, last) = PackagePickerRenderer.Viewport(visible.IndexOf(state.Cursor), visible.Count, pageSize);
+        if (first > 0) lines.Add(new Markup($"[grey]  ... {first} more above ...[/]"));
         for (var i = first; i <= last; i++) {
             // A line longer than the terminal would wrap onto a second one, push the frame past the
             // height the page size was computed for, and leave the live region redrawing over itself.
-            lines.Add(new Markup(RenderLine(state, i, nameWidth, width)).Overflow(Overflow.Ellipsis));
+            lines.Add(new SingleLine(RenderLine(state, visible[i], nameWidth, width)));
         }
-        if (last < state.Lines.Count - 1) lines.Add(new Markup("[grey]  ... more below ...[/]"));
+        if (last < visible.Count - 1) lines.Add(new Markup($"[grey]  ... {visible.Count - 1 - last} more below ...[/]"));
 
         return new Rows(lines);
     }
 
-    /// <summary>The name column, wide enough for every header including the indent of project lines.</summary>
-    internal static int NameWidth(CleanPickerState state) =>
-        state.Lines.Where(l => l.IsHeader).Select(l => l.Name!.Length + (l.IsAll ? 0 : 2)).DefaultIfEmpty(0).Max();
+    private const int MaxNameWidth = 60;
+
+    /// <summary>
+    /// The name column, wide enough for every header including the indent of project lines, as far as
+    /// the categories and sizes next to it leave room. Capped, because a directory shared by a dozen
+    /// projects has all of their names, and one such line sets the column for every project.
+    /// </summary>
+    internal static int NameWidth(CleanPickerState state, int width = int.MaxValue) {
+        var longest = state.Lines.Where(l => l.IsHeader).Select(l => l.Name!.Length + (l.IsAll ? 0 : 2)).Max();
+        var categories = state.Categories.Sum(c => CleanCategories.Label(c).Length + 5);
+        var sizes = 2 * 9 + " of ".Length;
+        var room = width - "> [X] ".Length - 2 - categories - sizes;
+        return Math.Min(longest, Math.Clamp(room, state.Lines[0].Name!.Length, MaxNameWidth));
+    }
 
     internal static string RenderLine(CleanPickerState state, int index, int nameWidth, int width = int.MaxValue) {
         var line = state.Lines[index];
@@ -328,12 +364,20 @@ internal static class CleanPickerRenderer {
         var headerBox = selection switch { true => "[green][[X]][/]", false => "[[ ]]", null => "[yellow][[-]][/]" };
         // Project lines are indented by two; their name column is two narrower so the category
         // columns line up with the top line.
-        var indent = line.IsAll ? "" : "  ";
-        var padded = line.Name!.PadRight(nameWidth - indent.Length);
+        var indent = line.IsAll ? "" : state.IsCollapsed(index) ? "+ " : "- ";
+        var room = nameWidth - indent.Length;
+        var padded = ShortenName(line.Name!, room).PadRight(room);
         var name = line.IsAll ? $"[bold]{Markup.Escape(padded)}[/]" : Markup.Escape(padded);
         var categories = string.Join("  ", state.Categories.Select(c => Category(c, state.StateOf(index, c))));
         var (selected, total) = state.BytesOf(index);
         return $"{cursor}{indent}{headerBox} {name}  {categories}  [grey]{Markup.Escape($"{Size(selected).PadLeft(9)} of {Size(total).PadLeft(9)}")}[/]";
+    }
+
+    /// <summary>Cut in the middle: project names of one repository share their beginning and differ at the end.</summary>
+    private static string ShortenName(string name, int max) {
+        if (name.Length <= max) return name;
+        var head = (max - 3) / 2;
+        return name[..head] + "..." + name[^(max - 3 - head)..];
     }
 
     private static string Category(CleanCategory category, CategoryState state) {
@@ -372,6 +416,8 @@ internal static class CleanPickerRenderer {
     internal static CleanPickerKey MapKey(ConsoleKeyInfo key) => key.Key switch {
         ConsoleKey.UpArrow or ConsoleKey.K => CleanPickerKey.Up,
         ConsoleKey.DownArrow or ConsoleKey.J => CleanPickerKey.Down,
+        ConsoleKey.LeftArrow or ConsoleKey.H => CleanPickerKey.Collapse,
+        ConsoleKey.RightArrow or ConsoleKey.L => CleanPickerKey.Expand,
         ConsoleKey.PageUp => CleanPickerKey.PageUp,
         ConsoleKey.PageDown => CleanPickerKey.PageDown,
         ConsoleKey.Home => CleanPickerKey.Home,

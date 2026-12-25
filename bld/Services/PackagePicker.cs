@@ -326,6 +326,19 @@ internal sealed class PickerState {
 }
 
 /// <summary>
+/// Markup cut at the edge of the terminal. <see cref="Overflow"/> does not do that: it only applies to
+/// a single word longer than the line, anything with a space in it still wraps.
+/// </summary>
+internal sealed class SingleLine(string markup) : IRenderable {
+    private readonly IRenderable _markup = new Markup(markup);
+
+    public Measurement Measure(RenderOptions options, int maxWidth) => _markup.Measure(options, maxWidth);
+
+    public IEnumerable<Segment> Render(RenderOptions options, int maxWidth) =>
+        Segment.Truncate(_markup.Render(options, int.MaxValue), maxWidth);
+}
+
+/// <summary>
 /// Turns a <see cref="PickerState"/> into a renderable. Pure: the same state always produces the
 /// same markup, which is what makes the layout assertable in tests.
 /// </summary>
@@ -347,9 +360,22 @@ internal static class PackagePickerRenderer {
 
     internal static int PageSize(string title, string instructions, int height, int width) {
         var columns = Math.Max(width, 20);
-        int Rows(string markup) => Math.Max(1, (Markup.Remove(markup).Length + columns - 1) / columns);
-        var chrome = Rows(title) + Rows(instructions) + 1 + 2 + 1;
+        var chrome = WrappedRows(title, columns) + WrappedRows(instructions, columns) + 1 + 2 + 1;
         return Math.Max(height - chrome, 5);
+    }
+
+    /// <summary>The lines a text takes when it wraps between words, which can be more than its length suggests.</summary>
+    private static int WrappedRows(string markup, int columns) {
+        var rows = 1;
+        var used = 0;
+        foreach (var word in Markup.Remove(markup).Split(' ')) {
+            if (used > 0 && word.Length > 0 && used + word.Length > columns) {
+                rows++;
+                used = 0;
+            }
+            if (used > 0 || word.Length > 0) used += word.Length + 1;
+        }
+        return rows;
     }
 
     internal static IRenderable Render(PickerState state, string title, int pageSize) {
@@ -365,7 +391,7 @@ internal static class PackagePickerRenderer {
         for (var i = first; i <= last; i++) {
             // Cropped, never wrapped: a wrapped row pushes the frame past the height the page size
             // was computed for, and the live region then redraws over itself.
-            lines.Add(new Markup(RenderLine(state, i, idWidth, versionWidth, targetWidth)).Overflow(Overflow.Ellipsis));
+            lines.Add(new SingleLine(RenderLine(state, i, idWidth, versionWidth, targetWidth)));
         }
         if (last < state.Lines.Count - 1) lines.Add(new Markup("[grey]  ... more below ...[/]"));
 

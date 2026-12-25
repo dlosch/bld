@@ -134,11 +134,11 @@ internal class SpectreConsoleOutput : IConsoleOutput {
     public CleanPickerOutcome RunCleanPicker(CleanPickerModel model, string title) {
         if (!CanPrompt) throw new InvalidOperationException("Interactive prompt requires a terminal");
 
-        var state = new CleanPickerState(model);
-        var pageSize = CleanPickerRenderer.PageSize(title, AnsiConsole.Profile.Height, AnsiConsole.Profile.Width);
+        int PageSize() => CleanPickerRenderer.PageSize(title, AnsiConsole.Profile.Height, AnsiConsole.Profile.Width);
+        var state = new CleanPickerState(model, PageSize());
 
         RunKeyLoop(
-            () => CleanPickerRenderer.Render(state, title, pageSize, AnsiConsole.Profile.Width),
+            () => CleanPickerRenderer.Render(state, title, PageSize(), AnsiConsole.Profile.Width),
             () => state.Done,
             key => state.Handle(key is null ? CleanPickerKey.Cancel : CleanPickerRenderer.MapKey(key.Value)));
 

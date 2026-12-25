@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+- `clean`: in the picker, **left**/**right** (or **h**/**l**) collapse and expand a project, or every project on the top line. A list longer than the terminal starts with every project collapsed. The lines above and below the visible part are counted.
+- [BUG] `clean`: with a directory several projects build into, the picker was unusable: its heading carries the names of all of them and set the column width for every project, so each project line took several lines, the list outgrew the terminal, and the top of it was cut off with the cursor. The same happened in a narrow terminal. Every entry takes exactly one line now; long names are cut in the middle.
+- [BUG] `outdated`: a package line longer than the terminal wrapped in the picker, with the same effect. It is cut at the edge now.
+
 ## [0.7.1] - 2026-12-25
 
 - [BUG] `outdated`: a feed request that ran into the timeout ended the whole run. It is a failed lookup for that package now: the run goes on and exits 1. A source whose service index times out is skipped with a warning, like one that is unavailable.

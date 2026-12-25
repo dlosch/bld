@@ -483,6 +483,22 @@ public class PackagePickerTests {
     }
 
     [Fact]
+    public void Render_ALineLongerThanTheTerminalIsCutNotWrapped() {
+        var model = new PickerModel(new[] {
+            new PickerGroup("", new[] { Row("Contoso.Platform.Messaging.Abstractions", "8.0.5", true, 0, Target("8.0.7", "Patch")) with { Note = "a note that does not fit on the rest of the line" } })
+        });
+        var writer = new StringWriter();
+        var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(writer) });
+        console.Profile.Width = 70;
+
+        console.Write(PackagePickerRenderer.Render(new PickerState(model), "Select", pageSize: 10));
+
+        var line = Assert.Single(writer.ToString().Split('\n'), l => l.Contains("Contoso.Platform.Messaging.Abstractions"));
+        Assert.InRange(line.TrimEnd('\r').Length, 60, 70);
+        Assert.DoesNotContain("rest of the line", writer.ToString());
+    }
+
+    [Fact]
     public void Render_ShowsThePolicyAndItsPatternWhenItIsNotTheRowsOwnId() {
         var model = new PickerModel(new[] {
             new PickerGroup("", new[] { Row("Npgsql", "8.0.5", true, 0, Target("8.0.7", "Patch")) with { PolicyMatch = "Npg*", PolicyLevel = MaxBump.Minor } })
