@@ -168,6 +168,33 @@ public class PackageItemKindTests(ITestOutputHelper Console) {
         }
     }
 
+    /// <summary>
+    /// A central version given as a property that Directory.Build.props defines. Directory.Packages.props
+    /// evaluated on its own does not see that property, so the package was listed as "Unknown".
+    /// </summary>
+    [Fact]
+    public void Extractor_ReadsACentralVersionGivenAsAPropertyOfAnotherFile() {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"bld-kinds-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try {
+            File.WriteAllText(Path.Combine(tempDir, "Directory.Build.props"), "<Project><PropertyGroup><JsonVersion>13.0.3</JsonVersion></PropertyGroup></Project>");
+            File.WriteAllText(Path.Combine(tempDir, "Directory.Packages.props"), PropsXml.Replace("Version=\"13.0.1\"", "Version=\"$(JsonVersion)\""));
+            var projectPath = Path.Combine(tempDir, "Sample.csproj");
+            File.WriteAllText(projectPath, ProjectXml);
+
+            var console = new TestConsole(Console);
+            MSBuildService.RegisterMSBuildDefaults(console, new CleaningOptions());
+            var extractor = new NugetPackageExtractor(console, new ErrorSink(console), new NugetPackageCategorizer());
+
+            var analysis = extractor.AnalyzeProject(new ProjCfg(new Proj(projectPath, null), "Release"), new Dictionary<string, string>());
+
+            Assert.Equal("13.0.3", analysis.Packages.Single(p => p.Name == "Newtonsoft.Json").Version);
+        }
+        finally {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     [Fact]
     public void Extractor_ListsGlobalAndDownloadItemsWithTheirKind() {
         var tempDir = Path.Combine(Path.GetTempPath(), $"bld-kinds-{Guid.NewGuid():N}");

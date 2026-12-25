@@ -94,6 +94,12 @@ internal sealed class NugetPackageExtractor {
 
             // Load Directory.Packages.props if it exists for centrally managed versions
             var centralVersions = LoadCentralPackageVersions(projCfg.Path, projectCollection, properties);
+            foreach (var item in project.GetItems("PackageVersion")) {
+                var centralVersion = item.GetMetadataValue("Version");
+                if (!string.IsNullOrWhiteSpace(item.EvaluatedInclude) && !string.IsNullOrWhiteSpace(centralVersion)) {
+                    centralVersions[item.EvaluatedInclude] = centralVersion;
+                }
+            }
 
             // GlobalPackageReference items show up as PackageReference items with an empty Version
             // (NuGet.targets adds them); the version lives on the GlobalPackageReference item itself.

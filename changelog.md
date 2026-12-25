@@ -26,6 +26,7 @@ All notable changes to this project are documented in this file.
 - [BUG] `containerize`: a `<<WORD` inside a quoted string (`RUN echo "see <<EOF"`) or a here-string (`<<<word`) was read as a heredoc and every instruction after it as its body, so `EXPOSE` and `ENTRYPOINT` were missing from the list and from the migration without a note. Only an unquoted `<<WORD` opens a heredoc now.
 - [BUG] `containerize --migrate --apply --delete-dockerfile`: when the Dockerfile could not be deleted (locked, read-only), the run reported "Failed to update" although the project was written, and the next run skipped the project as already containerized. The update is reported as written and the file that could not be deleted is named; the exit code is 1.
 - [BUG] `containerize`: a solution as the root found nothing. Its projects are scanned now, and the Dockerfiles below its directory; `--migrate` skips a Dockerfile whose project is not in the solution.
+- [BUG] `nuget`: a central version given as a property (`<PackageVersion Include="X" Version="$(XVersion)" />`) that `Directory.Build.props` or the project defines was listed as "Unknown". The version from the project's evaluation is used now.
 
 ## [0.7.0] - 2026-12-24
 
