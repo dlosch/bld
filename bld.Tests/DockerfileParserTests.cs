@@ -118,4 +118,26 @@ public class DockerfileParserTests {
         // Both heredoc bodies are dropped; the COPY line and the following RUN remain.
         Assert.Equal(["COPY <<\"FILE1\" <<-FILE2 /dest", "RUN echo done"], joined);
     }
+
+    /// <summary>
+    /// A `&lt;&lt;word` inside quotes is text, and `&lt;&lt;&lt;word` is a here-string. Read as a heredoc
+    /// with no terminator line to follow, it swallowed the rest of the Dockerfile: EXPOSE and ENTRYPOINT
+    /// were gone from the migration without a word.
+    /// </summary>
+    [Theory]
+    [InlineData("RUN echo \"see <<EOF for details\"")]
+    [InlineData("RUN sed -i 's/<<PLACEHOLDER>>/value/' appsettings.json")]
+    [InlineData("RUN tr a-z A-Z <<<hello")]
+    public void JoinContinuations_QuotedTextAndHereStringsOpenNoHeredoc(string run) {
+        var joined = DockerfileParser.JoinContinuations([run, "EXPOSE 8080", "ENTRYPOINT [\"dotnet\", \"App.dll\"]"]).ToList();
+
+        Assert.Equal([run, "EXPOSE 8080", "ENTRYPOINT [\"dotnet\", \"App.dll\"]"], joined);
+    }
+
+    [Fact]
+    public void JoinContinuations_HeredocAfterAQuotedArgumentIsStillOne() {
+        var joined = DockerfileParser.JoinContinuations(["RUN sh -c \"cat\" <<EOF", "EXPOSE 9000", "EOF", "EXPOSE 8080"]).ToList();
+
+        Assert.Equal(["RUN sh -c \"cat\" <<EOF", "EXPOSE 8080"], joined);
+    }
 }

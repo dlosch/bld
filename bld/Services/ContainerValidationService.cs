@@ -120,7 +120,7 @@ internal sealed class ContainerValidationService {
                 return changed;
             }, cancellationToken);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteError($"Failed to update {report.ProjectPath}: {ex.FormatMessage()}", ex);
             return false;
         }

@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file.
 - [BUG] `clean --confirm Project`: for a directory several projects build into, only the first project was asked for. Each one is asked for now, and the directory goes only when all are confirmed.
 - [BUG] `clean`: in the picker, a run with nothing to delete (nothing marked, cancelled, nothing checked) exited 0 without the error table, also when solutions or projects could not be read. The errors are listed now and the exit code is 1.
 - [BUG] `clean`, `stats`: on Linux, two marked directories whose paths differ only in case ended the run with an error.
+- [BUG] `containerize --enable`: with several `--rid`, the `RuntimeIdentifiers` written into the project took only the project file's own list into account, so runtimes inherited from `Directory.Build.props` (`win-x64`) were dropped. The evaluated list is extended now, and nothing is written when it already covers the image's runtimes.
+- [BUG] `containerize --enable`: an app whose `OutputType` comes from `Directory.Build.props` was skipped as a library. The evaluated value counts now, and so does `IsTestProject`, so a test project that gets its test SDK from an import is still skipped.
+- [BUG] `containerize`: a `<<WORD` inside a quoted string (`RUN echo "see <<EOF"`) or a here-string (`<<<word`) was read as a heredoc and every instruction after it as its body, so `EXPOSE` and `ENTRYPOINT` were missing from the list and from the migration without a note. Only an unquoted `<<WORD` opens a heredoc now.
+- [BUG] `containerize --migrate --apply --delete-dockerfile`: when the Dockerfile could not be deleted (locked, read-only), the run reported "Failed to update" although the project was written, and the next run skipped the project as already containerized. The update is reported as written and the file that could not be deleted is named; the exit code is 1.
 
 ## [0.7.0] - 2026-12-24
 

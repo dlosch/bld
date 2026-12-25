@@ -198,7 +198,7 @@ internal sealed class ContainerEnableService {
         public List<string> Notes { get; } = new();
         /// <summary>The Container* properties the project already gets from an import, with the file; nothing is written for those.</summary>
         public Dictionary<string, (string Value, string File)> Inherited { get; } = new(StringComparer.OrdinalIgnoreCase);
-        /// <summary>The project's own RuntimeIdentifiers list; ContainerRuntimeIdentifiers must be among them.</summary>
+        /// <summary>The project's RuntimeIdentifiers list, evaluated when it can be; ContainerRuntimeIdentifiers must be among them.</summary>
         public List<string> DeclaredRuntimeIdentifiers { get; } = new();
         /// <summary>
         /// Whether the shared settings reach this project through the shared Directory.Build.props.
@@ -299,7 +299,32 @@ internal sealed class ContainerEnableService {
             plan.SkipReason = "a test project";
             return plan;
         }
-        var outputType = Property("OutputType");
+        var projectDir = Path.GetDirectoryName(projectPath) ?? string.Empty;
+        var evaluated = false;
+        if (_evaluate is { }) {
+            try {
+                project = _evaluate(projectPath, project);
+                plan.Project = project;
+                evaluated = true;
+                if (project.RuntimeIdentifiers is { } runtimeIdentifiers) {
+                    plan.DeclaredRuntimeIdentifiers.Clear();
+                    plan.DeclaredRuntimeIdentifiers.AddRange(runtimeIdentifiers.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                }
+                foreach (var setting in project.InheritedSettings.Where(s => s.Include is null)) {
+                    plan.Inherited[setting.Name] = (setting.Value, Path.GetRelativePath(projectDir, setting.File));
+                }
+            }
+            catch (Exception ex) {
+                plan.Notes.Add($"could not evaluate the project ({ex.FormatMessage()}); read its file only, so a target framework from {PropsFileName} is unknown");
+            }
+        }
+
+        if (project.IsTestProject) {
+            plan.SkipReason = "a test project";
+            return plan;
+        }
+
+        var outputType = project.OutputType ?? Property("OutputType");
         var isExe = project.IsWeb
             || sdk.Equals("Microsoft.NET.Sdk.Worker", StringComparison.OrdinalIgnoreCase)
             || outputType?.Equals("Exe", StringComparison.OrdinalIgnoreCase) == true;
@@ -310,22 +335,6 @@ internal sealed class ContainerEnableService {
         if (!isExe) {
             plan.SkipReason = "a library (no OutputType Exe); only an app runs in a container";
             return plan;
-        }
-
-        var projectDir = Path.GetDirectoryName(projectPath) ?? string.Empty;
-        var evaluated = false;
-        if (_evaluate is { }) {
-            try {
-                project = _evaluate(projectPath, project);
-                plan.Project = project;
-                evaluated = true;
-                foreach (var setting in project.InheritedSettings.Where(s => s.Include is null)) {
-                    plan.Inherited[setting.Name] = (setting.Value, Path.GetRelativePath(projectDir, setting.File));
-                }
-            }
-            catch (Exception ex) {
-                plan.Notes.Add($"could not evaluate the project ({ex.FormatMessage()}); read its file only, so a target framework from {PropsFileName} is unknown");
-            }
         }
         // MSBuild imports the nearest Directory.Build.props only; one further up reaches the project
         // when that one imports it, which the evaluation knows. Without it, and for a file still to be

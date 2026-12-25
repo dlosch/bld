@@ -236,6 +236,43 @@ public class ContainerEnableTests : IDisposable {
         Assert.Empty(ownPlan.Inherited);
     }
 
+    /// <summary>
+    /// Evaluated, an OutputType from Directory.Build.props makes the project an app. A test project
+    /// gets its Exe the same way (Microsoft.NET.Test.Sdk, referenced from an import), so the
+    /// evaluated IsTestProject has to keep it out.
+    /// </summary>
+    [Fact]
+    public async Task Plan_Evaluated_OutputTypeFromPropsCounts_ButNotForATestProject() {
+        Write("App/Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n  </PropertyGroup>\n</Project>\n");
+        Write("Tests/Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <IsTestProject>true</IsTestProject>\n  </PropertyGroup>\n</Project>\n");
+        var app = Write("App/App.csproj", Project("Microsoft.NET.Sdk", "net8.0"));
+        var tests = Write("Tests/Tests.csproj", Project("Microsoft.NET.Sdk", "net8.0"));
+
+        MSBuildService.RegisterMSBuildDefaults(_console, new bld.Models.CleaningOptions());
+        var service = new ContainerEnableService(_console, (path, facts) => ContainerMigrationService.EvaluateProject(path, facts, new Dictionary<string, string>()));
+        var shared = Shared();
+
+        Assert.Null((await service.PlanAsync(app, shared, default)).SkipReason);
+        Assert.Equal("a test project", (await service.PlanAsync(tests, shared, default)).SkipReason);
+    }
+
+    /// <summary>
+    /// The RuntimeIdentifiers written into the project replace the inherited list, so they extend
+    /// it. Read from the project file alone, win-x64 from Directory.Build.props was dropped.
+    /// </summary>
+    [Fact]
+    public async Task Plan_Evaluated_RuntimeIdentifiersFromPropsAreKept() {
+        Write("Directory.Build.props", "<Project>\n  <PropertyGroup>\n    <RuntimeIdentifiers>linux-x64;win-x64</RuntimeIdentifiers>\n  </PropertyGroup>\n</Project>\n");
+        var app = Write("Api/Api.csproj", Project(WebApp, "net8.0"));
+
+        MSBuildService.RegisterMSBuildDefaults(_console, new bld.Models.CleaningOptions());
+        var service = new ContainerEnableService(_console, (path, facts) => ContainerMigrationService.EvaluateProject(path, facts, new Dictionary<string, string>()));
+        var plan = await service.PlanAsync(app, Shared(), default);
+
+        Assert.Equal("linux-x64;win-x64;linux-arm64", Setting(plan, Choose(rids: ["linux-x64", "linux-arm64"]), "RuntimeIdentifiers"));
+        Assert.Null(Setting(plan, Choose(rids: ["linux-x64", "win-x64"]), "RuntimeIdentifiers"));
+    }
+
     [Fact]
     public async Task Apply_WritesTheGroupInTheFileLayout() {
         var project = Write("Api/Api.csproj",

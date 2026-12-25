@@ -170,10 +170,23 @@ internal class DockerfileParser {
         // Heredocs are only legal on these; restricting avoids reading a stray `<<` elsewhere as one.
         if (directive is not ("RUN" or "COPY" or "ADD")) yield break;
         foreach (Match match in HeredocRegex.Matches(instruction)) {
+            if (IsQuoted(instruction, match.Index) || (match.Index > 0 && instruction[match.Index - 1] == '<')) continue;
             yield return match.Groups[1].Success ? match.Groups[1].Value
                 : match.Groups[2].Success ? match.Groups[2].Value
                 : match.Groups[3].Value;
         }
+    }
+
+    /// <summary>Whether <paramref name="index"/> lies inside a quoted span of the shell text.</summary>
+    private static bool IsQuoted(string text, int index) {
+        var quote = '\0';
+        for (var i = 0; i < index; i++) {
+            var c = text[i];
+            if (c == '\\' && quote != '\'') i++;
+            else if (quote == '\0') { if (c is '"' or '\'') quote = c; }
+            else if (c == quote) quote = '\0';
+        }
+        return quote != '\0';
     }
 
     /// <summary>

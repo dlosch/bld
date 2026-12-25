@@ -57,6 +57,8 @@ internal sealed class ContainerMigrationService {
         public string? RepositoryRoot { get; set; }
         /// <summary>What <see cref="ApplyAsync"/> deleted: the Dockerfile and the .dockerignore that only served it.</summary>
         public List<string> Deleted { get; } = new();
+        /// <summary>Set when <see cref="ApplyAsync"/> wrote the project but could not delete the Dockerfile or its .dockerignore.</summary>
+        public bool DeleteFailed { get; set; }
 
         public bool CanApply(bool force) => SkipReason is null && (Unsupported.Count == 0 || force);
     }
@@ -422,16 +424,24 @@ internal sealed class ContainerMigrationService {
             if (!written) return false;
 
             if (deleteDockerfile) {
-                File.Delete(plan.DockerfilePath);
-                plan.Deleted.Add(plan.DockerfilePath);
-                foreach (var ignore in OrphanedDockerignores(plan.DockerfilePath, plan.RepositoryRoot)) {
-                    File.Delete(ignore);
-                    plan.Deleted.Add(ignore);
+                var deleting = plan.DockerfilePath;
+                try {
+                    File.Delete(deleting);
+                    plan.Deleted.Add(deleting);
+                    foreach (var ignore in OrphanedDockerignores(plan.DockerfilePath, plan.RepositoryRoot)) {
+                        deleting = ignore;
+                        File.Delete(deleting);
+                        plan.Deleted.Add(deleting);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    plan.DeleteFailed = true;
+                    _console.WriteError($"Updated {projectPath}, but could not delete {deleting}: {ex.FormatMessage()}", ex);
                 }
             }
             return true;
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             _console.WriteError($"Failed to update {projectPath}: {ex.FormatMessage()}", ex);
             return false;
         }
@@ -886,6 +896,12 @@ internal sealed class ContainerMigrationService {
         public List<InheritedSetting> InheritedSettings { get; init; } = new();
         /// <summary>The repository's files the evaluation imported (Directory.Build.props, .props of its own); empty when not evaluated.</summary>
         public List<string> ImportedFiles { get; init; } = new();
+        /// <summary>The evaluated OutputType, wherever it is set; null when not evaluated.</summary>
+        public string? OutputType { get; init; }
+        /// <summary>The evaluated IsTestProject; a test SDK referenced from an import sets it, and makes the project an Exe.</summary>
+        public bool IsTestProject { get; init; }
+        /// <summary>The evaluated RuntimeIdentifiers, wherever they are set; null when not evaluated or not set.</summary>
+        public string? RuntimeIdentifiers { get; init; }
     }
 
     /// <summary>A container property (<paramref name="Include"/> null) or item from <paramref name="File"/>; for an item, Value is its Value or Type metadata.</summary>
@@ -980,6 +996,9 @@ internal sealed class ContainerMigrationService {
             AssemblyName = Value("AssemblyName") ?? fromFile.AssemblyName,
             SelfContained = IsTrue("SelfContained") || IsTrue("PublishSelfContained") || IsTrue("PublishAot"),
             InheritedSettings = inherited,
+            OutputType = Value("OutputType"),
+            IsTestProject = IsTrue("IsTestProject"),
+            RuntimeIdentifiers = Value("RuntimeIdentifiers"),
             ImportedFiles = project.Imports.Select(i => i.ImportedProject.FullPath).Where(IsUserFile).Distinct(DirExt.PathComparer).ToList(),
         };
     }

@@ -1014,6 +1014,28 @@ public class ContainerMigrationTests : IDisposable {
         Assert.False(File.Exists(shared));
     }
 
+    /// <summary>
+    /// The project is written before the Dockerfile is deleted. A delete that failed was reported as
+    /// a failed update, with the settings in the project and the next run skipping it as containerized.
+    /// </summary>
+    [Fact]
+    public async Task Apply_DeleteDockerfile_AFailedDeleteIsReportedAsThatNotAsAFailedUpdate() {
+        var project = Write("App/App.csproj", WebProject);
+        var dockerfile = Write("App/Dockerfile", "FROM mcr.microsoft.com/dotnet/aspnet:8.0\nENTRYPOINT [\"dotnet\", \"App.dll\"]\n");
+        var service = new ContainerMigrationService(_console, runAsRoot: false);
+        var plan = await service.PlanAsync(dockerfile, [project], default, _root);
+
+        File.Delete(dockerfile);
+        Directory.CreateDirectory(dockerfile);
+
+        Assert.True(await service.ApplyAsync(plan, deleteDockerfile: true, default));
+
+        Assert.True(plan.DeleteFailed);
+        Assert.Empty(plan.Deleted);
+        Assert.Contains("EnableSdkContainerSupport", await File.ReadAllTextAsync(project));
+        Assert.Contains(_console.Messages, m => m.Level == "Error" && m.Message.Contains("could not delete"));
+    }
+
     [Theory]
     [InlineData("${IMAGE}", "img:1")]
     [InlineData("$IMAGE-suffix", "img:1-suffix")]

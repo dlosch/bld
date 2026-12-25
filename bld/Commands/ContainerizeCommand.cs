@@ -670,7 +670,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                 }
                 plans.Add(plan);
             }
-            catch (Exception ex) {
+            catch (Exception ex) when (ex is not OperationCanceledException) {
                 Output.WriteWarning($"Could not analyze {dockerfile}: {ex.FormatMessage()}");
             }
         }
@@ -725,6 +725,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                         if (await service.ApplyAsync(plan, delete, cancellationToken)) {
                             written++;
                             Output.WriteLine($"    ✓ Updated {Rel(plan.ProjectPath!)}{Deleted(plan)}");
+                            if (plan.DeleteFailed) failures++;
                         }
                         else {
                             failures++;
@@ -741,6 +742,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
                 if (await service.ApplyAsync(plan, deleteDockerfile, cancellationToken)) {
                     written++;
                     Output.WriteLine($"✓ Updated {Rel(plan.ProjectPath!)}{Deleted(plan)}");
+                    if (plan.DeleteFailed) failures++;
                 }
                 else {
                     failures++;
@@ -788,7 +790,7 @@ internal sealed class ContainerizeCommand : BaseCommand {
             try {
                 if (await service.ValidateAsync(projectFile, cancellationToken) is { } report) reports.Add(report);
             }
-            catch (Exception ex) {
+            catch (Exception ex) when (ex is not OperationCanceledException) {
                 Output.WriteWarning($"Could not read {projectFile}: {ex.FormatMessage()}");
             }
         }
